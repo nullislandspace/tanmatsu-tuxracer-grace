@@ -1,0 +1,18 @@
+open_course	course=frozen_river	name="Frozen River"	description="Keep your speed down to collect herring!"	par_time=80.0	preview=courses/frozen_river/preview.png
+open_course	course=path_of_daggers	name="Path of Daggers"	description="Big spikes may prove to be the least of your worries on this course. Muliple paths allow you to take low or high roads, each with their own challenges."	par_time=70.0	preview=courses/path_of_daggers/preview.png
+open_course	course=bunny_hill	name="Bunny Hill"	description="Use clever turning to conquer the Bunny Hill."	par_time=40.0	preview=courses/bunny_hill/preview.png
+open_course	course=twisty_slope	name="Twisty Slope"	description="Tight twists make grabbing herring difficult. Hard turns will lead you to victory."	par_time=40.0	preview=courses/twisty_slope/preview.png
+open_course	course=bumpy_ride	name="Bumpy Ride"	description="This hill has a series of ramps tackle. Make sure to line yourself up before getting airborne."	par_time=40.0	preview=courses/bumpy_ride/preview.png
+open_course	course=contrib/sentinel_towers	name="Sentinel Towers"	description="Contributed by: Steve, Mathieu, Jerome (Flat 6.3, Leeds 2000)"	par_time=120.0	preview=courses/contrib/sentinel_towers/preview.png
+open_course	course=contrib/ingos_speedway	name="Ingo's Speedway"	description="Contributed by: Ingo Ruhnke <grumbel@gmx.de>"	par_time=120.0	preview=courses/contrib/ingos_speedway/preview.png
+open_course	course=contrib/twin_paths	name="Twin Paths"	description="Contributed by: David Fries dfries@mail.win.org"	par_time=120.0	preview=courses/contrib/twin_paths/preview.png
+open_course	course=contrib/jools_big_mountain	name="Jool's Big Mountain"	description="Contributed by: Julien Canet <jools@free.fr>"	par_time=120.0	preview=courses/contrib/jools_big_mountain/preview.png
+open_course	course=contrib/penguins_cant_fly	name="Who Says Penguins Can't Fly?"	description="Contributed by: Bill Scherer <bscherer@bestweb.net>"	par_time=120.0	preview=courses/contrib/penguins_cant_fly/preview.png
+open_course	course=contrib/nebula	name=Nebula	description="Contributed by: Ingo Ruhnke <grumbel@gmx.de>"	par_time=120.0	preview=courses/contrib/nebula/preview.png
+open_course	course=contrib/ice_canyon	name="Ice Canyon"	description="Contributed by: Ingo Ruhnke <grumbel@gmx.de>"	par_time=120.0	preview=courses/contrib/ice_canyon/preview.png
+open_course	course=contrib/downhill_fear	name="The Downhill Fear"	description="Contributed by: Julien Canet <jools@free.fr>"	par_time=120.0	preview=courses/contrib/downhill_fear/preview.png
+event	index=0	name="Herring Run"	icon=textures/herringrunicon.png
+cup	index=0:0	name="Canadian Cup"	icon=textures/cupicon.png
+race	index=0:0:0	course=bunny_hill	name="Bunny Hill"	description="Use clever turning to conquer the Bunny Hill."	herring="23 23 23 23"	time="37 35 32 30"	score="0 0 0 0"	mirrored=no	conditions=sunny	windy=no	snowing=no
+race	index=0:0:1	course=twisty_slope	name="Twisty Slope"	description="Tight twists make grabbing herring difficult. Hard turns will lead you to victory."	herring="24 24 24 24"	time="43 40 34 31.5"	score="0 0 0 0"	mirrored=no	conditions=sunny	windy=no	snowing=no
+race	index=0:0:2	course=bumpy_ride	name="Bumpy Ride"	description="This hill has a series of ramps tackle. Make sure to line yourself up before getting airborne."	herring="18 18 18 18"	time="35 30 28 27"	score="0 0 0 0"	mirrored=no	conditions=sunny	windy=no	snowing=no

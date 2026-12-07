@@ -1,6 +1,122 @@
-# Tanmatsu graceloader template app project
+# Tux Racer
 
-This template project shows how to build an app for Tanmatsu using [Graceloader](https://github.com/nullislandspace/tanmatsu-graceloader)
+The classic [Tux Racer](https://sourceforge.net/projects/tuxracer/) on Tanmatsu:
+the same penguin, the same thirteen hills, the same physics, loaded by
+[Graceloader](https://github.com/nullislandspace/tanmatsu-graceloader) as an
+`app.so`. This checkout started as a clone of `tanmatsu-template-grace`, so the
+template's own documentation of the build wiring and the test kit is below the
+game sections.
+
+Clone with submodules, or the build fails on a missing `synthengine3D/`:
+
+```sh
+git clone --recursive git@github.com:nullislandspace/tanmatsu-tuxracer-grace.git
+# or, in an existing clone: git submodule update --init
+```
+
+## Nothing here is a compatibility layer
+
+The port was written to use SynthEngine3D directly rather than to make the
+original engine's GL, SDL and Tcl calls work again. File by file:
+
+| The original | Here |
+|---|---|
+| OpenGL fixed-function pipeline, SDL, SDL_image | `main/render.c` submits triangles to the `se_scene_*` software rasteriser; sky, HUD and menus are `pax_buf` draws. No GL, no SDL. |
+| Tcl level scripts, interpreted at runtime | `tools/tcl2dat.py` runs the original scripts under a stub interpreter once on the PC and writes flat `.dat`/`.bin` records; `main/dat.c` is the whole reader. No Tcl interpreter on the badge. |
+| its own menu code | `main/screens.c` on `se_ui`, so the menu structure is the engine's. |
+| hardcoded SDL keys | `main/input.c` on `se_bindings`: every control is remappable from the Controls screen and stored in NVS. Racing steers with **Esc** (left) and **Backspace** (right) by default. |
+| its own music and sound mixing | `main/music.c` and `main/sfx.c` feed the engine's `audio_mixer`, so volumes are the engine's audio settings and music is MP3 playlists. |
+| its own config file | `main/records.c` and `main/settings.c` on the engine save framework (NVS). |
+| TTF glyph rendering | the engine's Hershey font (`se_text`): polyline glyphs from a table, which matters when the same core is also rasterising the scene. |
+
+`main/phys.c` is the part that stayed: the original `tuxracer-0.61` force model
+with the same constants and the same order of forces, on a fixed-step
+integrator instead of the adaptive ODE23 solver.
+
+## Building
+
+```sh
+make build     # build/app.so, plus the engine objects from synthengine3D/
+make verify    # ... and the link check against graceloader's exported symbols
+```
+
+`assets/` is committed, so a fresh clone needs no Tcl, no ffmpeg and no numpy.
+
+## Assets
+
+`tools/` converts the original data set, read out of `../tuxracer/` and never
+written to:
+
+| Target | Converter | Original → asset |
+|---|---|---|
+| `make music` | `tools/it2mp3.py` | `.it` modules → one MP3 per track directory |
+| `make sfx` | `tools/sfx2raw.py` | `.wav` → raw PCM at the mixer's rate |
+| `make textures` | `tools/sgi2png.py` | SGI `.rgb` → PNG |
+| `make courses` | `tools/tcl2dat.py` | Tcl level scripts → `course.dat` + heightfield blobs |
+
+`make check` re-derives all of it in memory and says whether the committed
+copies still match their sources, then checks `metadata/metadata.json`, whose
+144-entry asset list is generated from the same directories the install rules
+glob rather than maintained by hand.
+
+## Running and testing
+
+```sh
+make emu-run                       # virtual graceloader, app staged on its card
+make emu-test                      # the manifest in tools/emutests.txt
+make cycle TEST="perf scene=race:frozen_river secs=20"   # same tests, on a badge
+```
+
+`make emu-test` is the one to run before touching a device: 26 launches, 22
+`shots` runs (27 exact-instant PNGs with hashes) and 4 `perf` runs, with the
+card and the `tuxracer` NVS namespace cleared first so a run cannot pass on
+leftover state. Everything the app printed is kept in `results/emulator/latest.log`,
+the screenshots in the emulated card at `/sd/apps/at.cavac.tuxracer/test/`.
+
+A shot of a hill is a rebuilt instant, not a fast-forwarded one: `RUN shots
+scene=race:frozen_river ms=5000` restarts at the start line and steps physics
+and the camera filters together in `GAME_FRAME_STEP` (0.1 s) steps up to 5 s
+(`game_seek()` in `main/game.c`), so it does not matter which `ms=` values a
+list carries or in which order they arrive. Every shot is an absolute instant
+and its hash is what a renderer change is measured against, across runs and
+across lists.
+
+That is only deterministic while two camera invariants hold, and both are easy
+to break from a neighbouring change. The interpolated camera quaternion has to
+stay a *unit* quaternion — normalizing it as if it were a 3-vector leaves `w`
+alone, and the result is no longer a rotation; it shows up when the two inputs
+are the same quaternion, which is what a converged camera or a frame drawn
+with `dt == 0` produces, and it flips the view back uphill so the whole course
+gets culled. Likewise `view_dir` has to be unit-length before it becomes the
+orbit axis, which is why `update_camera()` normalizes it after scaling by
+`CAMERA_DISTANCE`: the orientation filter normalizes its own output, so that
+is the one route to `r->dir` that would otherwise leave it `CAMERA_DISTANCE`
+long and read as pitch 90.
+
+## Installing
+
+```sh
+make install    # /sd/apps/at.cavac.tuxracer
+make apprepo    # ../tanmatsu-app-repository/at.cavac.tuxracer, then apprepocheck.py
+```
+
+`metadata.json` sets `external_only`: the install is ~7.5 MB (2.7 MB textures,
+2.2 MB music, 2 MB courses, 220 KB `app.so`) and does not fit in `/int`, so the
+app installs to the SD card only. Every asset is opened relative to
+`graceloader_get_install_basepath()` (`main/app.c`), which is what makes the
+same `app.so` work from a card, from the emulator's card, and from the app
+repository.
+
+## License
+
+GPL-2.0-or-later. That covers this port's code and `assets/`: the SourceForge
+Tux Racer repository publishes its data set in the same tree as its GPL source,
+and everything here is a transcription or a conversion of it.
+
+SynthEngine3D stays a git submodule at `synthengine3D/` and stays MIT, which is
+the direction that matters for a copyleft app: an MIT library may be linked into
+GPL code without changing what the app is under, and pulling the engine in as a
+submodule does not relicense it either. See the engine's own `README.md`.
 
 ## 3D: SynthEngine3D
 
@@ -115,8 +231,10 @@ time without changing a frame. An app that accumulates per-frame `dt`, or draws
 from unseeded randomness, can still use `perf`, but its shot hashes will wobble
 and the references mean nothing.
 
-## License
+## Template provenance
 
-This software is under the [MIT license](https://opensource.org/license/mit). The MIT license allows others to build upon your work without restrictions while also making sure you retain your attribution.
-
-(C) 2026 Rene Schickbauer
+The `3D: SynthEngine3D` and `Automated device tests` sections above, and the
+`main/testkit/` + `tools/testrun.py` they describe, came unmodified from
+[tanmatsu-template-grace](https://github.com/nullislandspace/tanmatsu-template-grace),
+which is under the [MIT license](https://opensource.org/license/mit)
+(C) 2026 Rene Schickbauer. The game itself is GPL-2.0-or-later as above.

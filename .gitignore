@@ -4,6 +4,9 @@ tags
 *.old
 .cache
 .IDF_TOOLS_PATH
+.IDF_PATH
+results/
+__pycache__/
 REPOLAYOUT.md
 CLAUDE.md
 .vscode

@@ -11,20 +11,38 @@ project(app C)
 set(APP_SOURCES
     main/main.c
     main/crt0.c
+    main/app.c
+    main/dat.c
+    main/course.c
+    main/phys.c
+    main/render.c
+    main/tux.c
+    main/settings.c
+    main/sfx.c
+    main/music.c
+    main/input.c
+    main/records.c
+    main/game.c
+    main/hud.c
+    main/screens.c
 )
 
 # Automated device tests (main/testkit/, README "Automated device tests").
 # Opt-in: uncomment to build them in, and set where shots go. An app
 # without SynthEngine3D adds TESTKIT_NO_ENGINE to the definitions.
-# list(APPEND APP_SOURCES
-#     main/testkit/debugcon.c
-#     main/testkit/devtest.c
-#     main/testkit/profile.c
-#     main/testkit/report.c
-#     main/testkit/screenshot.c
-#     main/testkit/showtime.c
-# )
-# add_compile_definitions(SCREENSHOT_DIR="/sd/myapp")
+list(APPEND APP_SOURCES
+    main/testkit/debugcon.c
+    main/testkit/devtest.c
+    main/testkit/profile.c
+    main/testkit/report.c
+    main/testkit/screenshot.c
+    main/testkit/showtime.c
+)
+# Inside the install directory, because this app has no save directory on the
+# card: its settings and best times live in NVS, and the install directory is
+# the only place it is allowed to write. `make emu-test` finds the PNGs under
+# ../virtual-tanmatsu-graceloader/sd/apps/at.cavac.tuxracer/test/.
+add_compile_definitions(SCREENSHOT_DIR="/sd/apps/at.cavac.tuxracer/test")
 
 # Include directories — add paths to your headers here
 set(APP_INCLUDES
@@ -68,6 +86,41 @@ target_compile_options(app_obj PRIVATE
 # app.so by the link script below, since the custom command, not CMake, links.
 set(ENGINE_OBJS "")
 set(ENGINE_DEPS "")
+
+# Engine settings. Compile definitions have to reach the `synthengine3d`
+# target, so they go BEFORE add_subdirectory(): a cap the app and the engine
+# disagree on is a silent bug, because the engine DROPS geometry past a cap
+# without saying anything (se_scene.h).
+#
+#   RENDER_NEAR_CLIP_Z  down from the engine's 0.5. Tux runs into trees whose
+#       billboards are 1.4 units across, and the camera hangs a few units
+#       behind him: at 0.5 the tree he is about to hit gets clipped away and
+#       he appears to drive through it. The far limit drops to 6400 units,
+#       which is 85 times the 75 units this game draws, and the depth step at
+#       40 units is far below a terrain cell (1.01 units wide).
+#   SE_SCENE_TRI_CAP    flat plates: a full-resolution frame of frozen_river
+#       is about 1500 terrain plates plus the tree/item billboards; 6144 is
+#       the same headroom SynthMiner uses and costs 240 KB.
+#   SE_SCENE_TEXTURED_TRI_CAP  up from 1024. Near terrain plates are
+#       textured (a stride-1 window is roughly 290 of them), and the far ones
+#       fall back to flat colours, so 3072 leaves room for the ~40 course
+#       sprites on top. 3072 textured triangles are 272 KB, in PSRAM.
+#   SE_SCENE_LINE_CAP   nothing in this app draws a scene line; 4096 of
+#       internal SRAM for zero lines is not free.
+#   SE_SCENE_DEPTH16_INTERNAL   the quarter-resolution depth plane in internal
+#       SRAM, so the random-access buffer stays on the fast side while the
+#       triangle lists, which are read in order, move to PSRAM.
+#   SE_BINDINGS_MAX     the menu has to hold steering, throttle, brake, camera
+#       mode, half-res, audio volumes, save/quit and the menu navigation; the
+#       default 16 is not enough and se_bindings_init() clamps instead of
+#       complaining.
+add_compile_definitions(RENDER_NEAR_CLIP_Z=0.1f)
+add_compile_definitions(SE_SCENE_TRI_CAP=6144)
+add_compile_definitions(SE_SCENE_TEXTURED_TRI_CAP=3072)
+add_compile_definitions(SE_SCENE_LINE_CAP=256)
+add_compile_definitions(SE_SCENE_DEPTH16_INTERNAL=1)
+add_compile_definitions(SE_BINDINGS_MAX=32)
+
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/synthengine3D/CMakeLists.txt)
     message(STATUS "SynthEngine3D: building synthengine3D/")
     add_subdirectory(synthengine3D)

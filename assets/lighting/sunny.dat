@@ -1,0 +1,11 @@
+light	index=0	on=1	position="1 1 0 0"	diffuse="1.0 0.9 1.0 1"	specular="0.0 0.0 0.0 1"	ambient="0.45 0.53 0.75 1.0"
+light	index=1	on=1	position="1 1 2 0"	specular="0.8 0.8 0.8 1"
+fog	on=1	mode=linear	density=0.005	colour="1.0 1.0 1.0 1"	start=0	end=75
+particle_colour	value="0.85 0.9 1.0 1.0"
+sky	side=front	texture=textures/sunnyfront.png
+sky	side=right	texture=textures/sunnyright.png
+sky	side=left	texture=textures/sunnyleft.png
+sky	side=back	texture=textures/sunnyback.png
+sky	side=top	texture=textures/sunnytop.png
+sky	side=bottom	texture=textures/sunnybottom.png
+draw_distance	value=75

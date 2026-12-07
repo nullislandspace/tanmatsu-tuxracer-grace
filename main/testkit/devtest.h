@@ -21,6 +21,11 @@
 //        the framebuffer, so a regression check compares hashes and
 //        never has to download an image. Then END.
 //
+//        The instants are not necessarily in order or a frame apart, so an
+//        app with accumulated state (a physics run, a smoothing filter)
+//        has to *rebuild* that state at the instant rather than step to
+//        it. devtest_shot_mode() is how it knows the kit is steering.
+//
 //    EXIT / BADGELINK
 //        Return to the launcher now.
 //
@@ -85,6 +90,13 @@ void devtest_start(devtest_config_t const* cfg);
 // Per frame, in on_update AFTER showtime_frame() and BEFORE the app
 // advances its own content: takes commands and steers the clock.
 void devtest_update(void);
+
+// True from the frame that received `RUN shots` until the frame that
+// renders the last instant. While it is true the kit pins the show clock
+// to the next requested instant every frame, so the app must answer by
+// rebuilding itself to that instant: stepping through the gap instead
+// makes the picture at t depend on which other instants were asked for.
+bool devtest_shot_mode(void);
 
 // Per frame, in on_render after the frame is finished (for the engine,
 // after scene_rasterize()): captures shots, accumulates perf.

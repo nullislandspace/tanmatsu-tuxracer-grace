@@ -1,7 +1,9 @@
 {
-  "name": "Grace Template",
-  "description": "Template app using Graceloader",
-  "categories": ["tools"],
+  "name": "Tux Racer",
+  "description": "Race a penguin down a hill on a snowboard",
+  "categories": [
+    "games"
+  ],
   "version": "0.1.0",
   "icon": {
     "16x16": "icon16.png",
@@ -9,16 +11,595 @@
     "64x64": "icon64.png"
   },
   "author": "Rene cavac Schickbauer",
-  "license_type": "MIT",
+  "license_type": "GPL-2.0-or-later",
   "application": [
     {
-      "targets": ["tanmatsu", "konsool"],
+      "targets": [
+        "tanmatsu",
+        "konsool"
+      ],
       "revision": 2,
       "type": "script",
       "interpreter": "at.cavac.graceloader",
       "executable": "app.so",
+      "external_only": true,
       "assets": [
-        {"source_file": "app.so", "target_file": "app.so"}
+        {
+          "source_file": "app.so",
+          "target_file": "app.so"
+        },
+        {
+          "source_file": "audio.dat",
+          "target_file": "audio.dat"
+        },
+        {
+          "source_file": "music/options1-jt/options1-jt.mp3",
+          "target_file": "music/options1-jt/options1-jt.mp3"
+        },
+        {
+          "source_file": "music/race1-jt/race1-jt.mp3",
+          "target_file": "music/race1-jt/race1-jt.mp3"
+        },
+        {
+          "source_file": "music/race2-jt/race2-jt.mp3",
+          "target_file": "music/race2-jt/race2-jt.mp3"
+        },
+        {
+          "source_file": "music/start1-jt/start1-jt.mp3",
+          "target_file": "music/start1-jt/start1-jt.mp3"
+        },
+        {
+          "source_file": "music/wonrace1-jt/wonrace1-jt.mp3",
+          "target_file": "music/wonrace1-jt/wonrace1-jt.mp3"
+        },
+        {
+          "source_file": "sfx/fish_pickup1.raw",
+          "target_file": "sfx/fish_pickup1.raw"
+        },
+        {
+          "source_file": "sfx/fish_pickup2.raw",
+          "target_file": "sfx/fish_pickup2.raw"
+        },
+        {
+          "source_file": "sfx/fish_pickup3.raw",
+          "target_file": "sfx/fish_pickup3.raw"
+        },
+        {
+          "source_file": "sfx/tux_hit_tree1.raw",
+          "target_file": "sfx/tux_hit_tree1.raw"
+        },
+        {
+          "source_file": "sfx/tux_on_ice1.raw",
+          "target_file": "sfx/tux_on_ice1.raw"
+        },
+        {
+          "source_file": "sfx/tux_on_rock1.raw",
+          "target_file": "sfx/tux_on_rock1.raw"
+        },
+        {
+          "source_file": "sfx/tux_on_snow1.raw",
+          "target_file": "sfx/tux_on_snow1.raw"
+        },
+        {
+          "source_file": "textures/buttprint.png",
+          "target_file": "textures/buttprint.png"
+        },
+        {
+          "source_file": "textures/buttstart.png",
+          "target_file": "textures/buttstart.png"
+        },
+        {
+          "source_file": "textures/buttstop.png",
+          "target_file": "textures/buttstop.png"
+        },
+        {
+          "source_file": "textures/checkmark.png",
+          "target_file": "textures/checkmark.png"
+        },
+        {
+          "source_file": "textures/cloudyback.png",
+          "target_file": "textures/cloudyback.png"
+        },
+        {
+          "source_file": "textures/cloudybottom.png",
+          "target_file": "textures/cloudybottom.png"
+        },
+        {
+          "source_file": "textures/cloudyfront.png",
+          "target_file": "textures/cloudyfront.png"
+        },
+        {
+          "source_file": "textures/cloudyleft.png",
+          "target_file": "textures/cloudyleft.png"
+        },
+        {
+          "source_file": "textures/cloudyright.png",
+          "target_file": "textures/cloudyright.png"
+        },
+        {
+          "source_file": "textures/cloudytop.png",
+          "target_file": "textures/cloudytop.png"
+        },
+        {
+          "source_file": "textures/conditions_button.png",
+          "target_file": "textures/conditions_button.png"
+        },
+        {
+          "source_file": "textures/cupicon.png",
+          "target_file": "textures/cupicon.png"
+        },
+        {
+          "source_file": "textures/envmap.png",
+          "target_file": "textures/envmap.png"
+        },
+        {
+          "source_file": "textures/finish.png",
+          "target_file": "textures/finish.png"
+        },
+        {
+          "source_file": "textures/flag.png",
+          "target_file": "textures/flag.png"
+        },
+        {
+          "source_file": "textures/gaugeenergymask.png",
+          "target_file": "textures/gaugeenergymask.png"
+        },
+        {
+          "source_file": "textures/gaugeoutline.png",
+          "target_file": "textures/gaugeoutline.png"
+        },
+        {
+          "source_file": "textures/gaugespeedmask.png",
+          "target_file": "textures/gaugespeedmask.png"
+        },
+        {
+          "source_file": "textures/herring_standard.png",
+          "target_file": "textures/herring_standard.png"
+        },
+        {
+          "source_file": "textures/herringicon.png",
+          "target_file": "textures/herringicon.png"
+        },
+        {
+          "source_file": "textures/herringrunicon.png",
+          "target_file": "textures/herringrunicon.png"
+        },
+        {
+          "source_file": "textures/ice.png",
+          "target_file": "textures/ice.png"
+        },
+        {
+          "source_file": "textures/listbox_arrows.png",
+          "target_file": "textures/listbox_arrows.png"
+        },
+        {
+          "source_file": "textures/menu_bottom_left.png",
+          "target_file": "textures/menu_bottom_left.png"
+        },
+        {
+          "source_file": "textures/menu_bottom_right.png",
+          "target_file": "textures/menu_bottom_right.png"
+        },
+        {
+          "source_file": "textures/menu_title.png",
+          "target_file": "textures/menu_title.png"
+        },
+        {
+          "source_file": "textures/menu_top_left.png",
+          "target_file": "textures/menu_top_left.png"
+        },
+        {
+          "source_file": "textures/menu_top_right.png",
+          "target_file": "textures/menu_top_right.png"
+        },
+        {
+          "source_file": "textures/mirror_button.png",
+          "target_file": "textures/mirror_button.png"
+        },
+        {
+          "source_file": "textures/mouse_cursor.png",
+          "target_file": "textures/mouse_cursor.png"
+        },
+        {
+          "source_file": "textures/nightback.png",
+          "target_file": "textures/nightback.png"
+        },
+        {
+          "source_file": "textures/nightbottom.png",
+          "target_file": "textures/nightbottom.png"
+        },
+        {
+          "source_file": "textures/nightenv.png",
+          "target_file": "textures/nightenv.png"
+        },
+        {
+          "source_file": "textures/nightfront.png",
+          "target_file": "textures/nightfront.png"
+        },
+        {
+          "source_file": "textures/nightleft.png",
+          "target_file": "textures/nightleft.png"
+        },
+        {
+          "source_file": "textures/nightright.png",
+          "target_file": "textures/nightright.png"
+        },
+        {
+          "source_file": "textures/nighttop.png",
+          "target_file": "textures/nighttop.png"
+        },
+        {
+          "source_file": "textures/noicon.png",
+          "target_file": "textures/noicon.png"
+        },
+        {
+          "source_file": "textures/nopreview.png",
+          "target_file": "textures/nopreview.png"
+        },
+        {
+          "source_file": "textures/rock.png",
+          "target_file": "textures/rock.png"
+        },
+        {
+          "source_file": "textures/shrub.png",
+          "target_file": "textures/shrub.png"
+        },
+        {
+          "source_file": "textures/snow.png",
+          "target_file": "textures/snow.png"
+        },
+        {
+          "source_file": "textures/snow_button.png",
+          "target_file": "textures/snow_button.png"
+        },
+        {
+          "source_file": "textures/snowparticles.png",
+          "target_file": "textures/snowparticles.png"
+        },
+        {
+          "source_file": "textures/splash_bl.png",
+          "target_file": "textures/splash_bl.png"
+        },
+        {
+          "source_file": "textures/splash_br.png",
+          "target_file": "textures/splash_br.png"
+        },
+        {
+          "source_file": "textures/splash_tl.png",
+          "target_file": "textures/splash_tl.png"
+        },
+        {
+          "source_file": "textures/splash_tr.png",
+          "target_file": "textures/splash_tr.png"
+        },
+        {
+          "source_file": "textures/start.png",
+          "target_file": "textures/start.png"
+        },
+        {
+          "source_file": "textures/sunnyback.png",
+          "target_file": "textures/sunnyback.png"
+        },
+        {
+          "source_file": "textures/sunnybottom.png",
+          "target_file": "textures/sunnybottom.png"
+        },
+        {
+          "source_file": "textures/sunnyfront.png",
+          "target_file": "textures/sunnyfront.png"
+        },
+        {
+          "source_file": "textures/sunnyleft.png",
+          "target_file": "textures/sunnyleft.png"
+        },
+        {
+          "source_file": "textures/sunnyright.png",
+          "target_file": "textures/sunnyright.png"
+        },
+        {
+          "source_file": "textures/sunnytop.png",
+          "target_file": "textures/sunnytop.png"
+        },
+        {
+          "source_file": "textures/trebuchet_white.png",
+          "target_file": "textures/trebuchet_white.png"
+        },
+        {
+          "source_file": "textures/trebuchet_yel_blk.png",
+          "target_file": "textures/trebuchet_yel_blk.png"
+        },
+        {
+          "source_file": "textures/tree.png",
+          "target_file": "textures/tree.png"
+        },
+        {
+          "source_file": "textures/tree_barren.png",
+          "target_file": "textures/tree_barren.png"
+        },
+        {
+          "source_file": "textures/tuxlife.png",
+          "target_file": "textures/tuxlife.png"
+        },
+        {
+          "source_file": "textures/wind_button.png",
+          "target_file": "textures/wind_button.png"
+        },
+        {
+          "source_file": "courses/bumpy_ride/course.dat",
+          "target_file": "courses/bumpy_ride/course.dat"
+        },
+        {
+          "source_file": "courses/bumpy_ride/elev.bin",
+          "target_file": "courses/bumpy_ride/elev.bin"
+        },
+        {
+          "source_file": "courses/bumpy_ride/objects.bin",
+          "target_file": "courses/bumpy_ride/objects.bin"
+        },
+        {
+          "source_file": "courses/bumpy_ride/preview.png",
+          "target_file": "courses/bumpy_ride/preview.png"
+        },
+        {
+          "source_file": "courses/bumpy_ride/terrain.bin",
+          "target_file": "courses/bumpy_ride/terrain.bin"
+        },
+        {
+          "source_file": "courses/bunny_hill/course.dat",
+          "target_file": "courses/bunny_hill/course.dat"
+        },
+        {
+          "source_file": "courses/bunny_hill/elev.bin",
+          "target_file": "courses/bunny_hill/elev.bin"
+        },
+        {
+          "source_file": "courses/bunny_hill/objects.bin",
+          "target_file": "courses/bunny_hill/objects.bin"
+        },
+        {
+          "source_file": "courses/bunny_hill/preview.png",
+          "target_file": "courses/bunny_hill/preview.png"
+        },
+        {
+          "source_file": "courses/bunny_hill/terrain.bin",
+          "target_file": "courses/bunny_hill/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/downhill_fear/course.dat",
+          "target_file": "courses/contrib/downhill_fear/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/downhill_fear/elev.bin",
+          "target_file": "courses/contrib/downhill_fear/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/downhill_fear/objects.bin",
+          "target_file": "courses/contrib/downhill_fear/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/downhill_fear/preview.png",
+          "target_file": "courses/contrib/downhill_fear/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/downhill_fear/terrain.bin",
+          "target_file": "courses/contrib/downhill_fear/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/ice_canyon/course.dat",
+          "target_file": "courses/contrib/ice_canyon/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/ice_canyon/elev.bin",
+          "target_file": "courses/contrib/ice_canyon/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/ice_canyon/objects.bin",
+          "target_file": "courses/contrib/ice_canyon/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/ice_canyon/preview.png",
+          "target_file": "courses/contrib/ice_canyon/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/ice_canyon/terrain.bin",
+          "target_file": "courses/contrib/ice_canyon/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/ingos_speedway/course.dat",
+          "target_file": "courses/contrib/ingos_speedway/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/ingos_speedway/elev.bin",
+          "target_file": "courses/contrib/ingos_speedway/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/ingos_speedway/objects.bin",
+          "target_file": "courses/contrib/ingos_speedway/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/ingos_speedway/preview.png",
+          "target_file": "courses/contrib/ingos_speedway/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/ingos_speedway/terrain.bin",
+          "target_file": "courses/contrib/ingos_speedway/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/jools_big_mountain/course.dat",
+          "target_file": "courses/contrib/jools_big_mountain/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/jools_big_mountain/elev.bin",
+          "target_file": "courses/contrib/jools_big_mountain/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/jools_big_mountain/objects.bin",
+          "target_file": "courses/contrib/jools_big_mountain/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/jools_big_mountain/preview.png",
+          "target_file": "courses/contrib/jools_big_mountain/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/jools_big_mountain/terrain.bin",
+          "target_file": "courses/contrib/jools_big_mountain/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/nebula/course.dat",
+          "target_file": "courses/contrib/nebula/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/nebula/elev.bin",
+          "target_file": "courses/contrib/nebula/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/nebula/objects.bin",
+          "target_file": "courses/contrib/nebula/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/nebula/preview.png",
+          "target_file": "courses/contrib/nebula/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/nebula/terrain.bin",
+          "target_file": "courses/contrib/nebula/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/penguins_cant_fly/course.dat",
+          "target_file": "courses/contrib/penguins_cant_fly/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/penguins_cant_fly/elev.bin",
+          "target_file": "courses/contrib/penguins_cant_fly/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/penguins_cant_fly/objects.bin",
+          "target_file": "courses/contrib/penguins_cant_fly/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/penguins_cant_fly/preview.png",
+          "target_file": "courses/contrib/penguins_cant_fly/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/penguins_cant_fly/terrain.bin",
+          "target_file": "courses/contrib/penguins_cant_fly/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/sentinel_towers/course.dat",
+          "target_file": "courses/contrib/sentinel_towers/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/sentinel_towers/elev.bin",
+          "target_file": "courses/contrib/sentinel_towers/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/sentinel_towers/objects.bin",
+          "target_file": "courses/contrib/sentinel_towers/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/sentinel_towers/preview.png",
+          "target_file": "courses/contrib/sentinel_towers/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/sentinel_towers/terrain.bin",
+          "target_file": "courses/contrib/sentinel_towers/terrain.bin"
+        },
+        {
+          "source_file": "courses/contrib/twin_paths/course.dat",
+          "target_file": "courses/contrib/twin_paths/course.dat"
+        },
+        {
+          "source_file": "courses/contrib/twin_paths/elev.bin",
+          "target_file": "courses/contrib/twin_paths/elev.bin"
+        },
+        {
+          "source_file": "courses/contrib/twin_paths/objects.bin",
+          "target_file": "courses/contrib/twin_paths/objects.bin"
+        },
+        {
+          "source_file": "courses/contrib/twin_paths/preview.png",
+          "target_file": "courses/contrib/twin_paths/preview.png"
+        },
+        {
+          "source_file": "courses/contrib/twin_paths/terrain.bin",
+          "target_file": "courses/contrib/twin_paths/terrain.bin"
+        },
+        {
+          "source_file": "courses/frozen_river/course.dat",
+          "target_file": "courses/frozen_river/course.dat"
+        },
+        {
+          "source_file": "courses/frozen_river/elev.bin",
+          "target_file": "courses/frozen_river/elev.bin"
+        },
+        {
+          "source_file": "courses/frozen_river/objects.bin",
+          "target_file": "courses/frozen_river/objects.bin"
+        },
+        {
+          "source_file": "courses/frozen_river/preview.png",
+          "target_file": "courses/frozen_river/preview.png"
+        },
+        {
+          "source_file": "courses/frozen_river/terrain.bin",
+          "target_file": "courses/frozen_river/terrain.bin"
+        },
+        {
+          "source_file": "courses/index.dat",
+          "target_file": "courses/index.dat"
+        },
+        {
+          "source_file": "courses/path_of_daggers/course.dat",
+          "target_file": "courses/path_of_daggers/course.dat"
+        },
+        {
+          "source_file": "courses/path_of_daggers/elev.bin",
+          "target_file": "courses/path_of_daggers/elev.bin"
+        },
+        {
+          "source_file": "courses/path_of_daggers/objects.bin",
+          "target_file": "courses/path_of_daggers/objects.bin"
+        },
+        {
+          "source_file": "courses/path_of_daggers/preview.png",
+          "target_file": "courses/path_of_daggers/preview.png"
+        },
+        {
+          "source_file": "courses/path_of_daggers/terrain.bin",
+          "target_file": "courses/path_of_daggers/terrain.bin"
+        },
+        {
+          "source_file": "courses/twisty_slope/course.dat",
+          "target_file": "courses/twisty_slope/course.dat"
+        },
+        {
+          "source_file": "courses/twisty_slope/elev.bin",
+          "target_file": "courses/twisty_slope/elev.bin"
+        },
+        {
+          "source_file": "courses/twisty_slope/objects.bin",
+          "target_file": "courses/twisty_slope/objects.bin"
+        },
+        {
+          "source_file": "courses/twisty_slope/preview.png",
+          "target_file": "courses/twisty_slope/preview.png"
+        },
+        {
+          "source_file": "courses/twisty_slope/terrain.bin",
+          "target_file": "courses/twisty_slope/terrain.bin"
+        },
+        {
+          "source_file": "lighting/cloudy.dat",
+          "target_file": "lighting/cloudy.dat"
+        },
+        {
+          "source_file": "lighting/night.dat",
+          "target_file": "lighting/night.dat"
+        },
+        {
+          "source_file": "lighting/sunny.dat",
+          "target_file": "lighting/sunny.dat"
+        }
       ]
     }
   ]

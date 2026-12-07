@@ -1,0 +1,60 @@
+# Emulator test manifest -- what `make emu-test` runs.
+#
+# One line per test, in order. Each line is exactly one command for the app's
+# debug console (main/testkit/devtest.h), and each gets its own launch of
+# ../virtual-tanmatsu-graceloader because the app exits to the launcher when a
+# test ends. Blank lines and lines starting with # are ignored.
+#
+#   RUN perf  scene=<name> [secs=<n>]  frames, phase split, primitive counts
+#   RUN shots scene=<name> ms=<ms>,..  PNGs + framebuffer hashes, sd/apps/
+#                                      at.cavac.tuxracer/test/
+#
+# Content names (main.c's content_select): the screens "title", "courses",
+# "options", "settings", "audio", "controls", "credits", "paused" and
+# "result", and hills -- "race" is the stored one, "race:<slug>" a named one,
+# "race:<row>" the row of courses/index.dat.
+#
+# Read the split and the primitive counts here, not the fps: this is an RV32
+# interpreter on a PC, not the badge.
+#
+# Shots come first. A perf run of a hill lets Tux slide down it under nobody
+# at the wheel, and a hill he reaches the bottom of is 8 seconds of racing
+# rather than a menu; the shots are the ones that have to be compared against
+# references, so they run on a card and a NVS nobody has raced on.
+# emu-test clears this app's NVS namespace first (settings, key bindings, best
+# times), because the course list is drawn from the best times.
+
+RUN shots scene=title ms=0
+RUN shots scene=courses ms=0
+RUN shots scene=options ms=0
+RUN shots scene=settings ms=0
+RUN shots scene=audio ms=0
+RUN shots scene=controls ms=0
+RUN shots scene=credits ms=0
+RUN shots scene=result ms=0
+RUN shots scene=paused ms=0,2000,5000
+RUN shots scene=race:frozen_river ms=0,2000,5000
+RUN shots scene=race:bunny_hill ms=0,2000
+
+# One frame from every remaining hill, by index.dat row. This is a load check
+# rather than a look check: 11 of the 13 courses are the contrib pack, and a
+# hill whose records do not parse, or that asks for a texture that is not on
+# the card, is otherwise invisible -- the two named hills above say nothing
+# about the other eleven. Rows, not slugs, because contrib/<slug> carries a
+# slash and the shot files are flat names.
+RUN shots scene=race:1 ms=0
+RUN shots scene=race:3 ms=0
+RUN shots scene=race:4 ms=0
+RUN shots scene=race:5 ms=0
+RUN shots scene=race:6 ms=0
+RUN shots scene=race:7 ms=0
+RUN shots scene=race:8 ms=0
+RUN shots scene=race:9 ms=0
+RUN shots scene=race:10 ms=0
+RUN shots scene=race:11 ms=0
+RUN shots scene=race:12 ms=0
+
+RUN perf scene=title secs=6
+RUN perf scene=courses secs=6
+RUN perf scene=paused secs=6
+RUN perf scene=race:frozen_river secs=8

@@ -1,0 +1,20 @@
+course	slug=contrib/sentinel_towers	name="Sentinel Towers"	author="Steve, Mathieu, Jerome (Flat 6.3, Leeds 2000)"	description="Contributed by: Steve, Mathieu, Jerome (Flat 6.3, Leeds 2000)"
+dim	course_width=80	course_length=900	play_width=80	play_length=900
+grid	nx=80	ny=900
+angle	value=22.5
+elev_scale	value=15.0
+base_height	value=0
+start_pt	x=44.0	z=-4.0
+friction	ice=0.22	rock=0.9	snow=0.35
+terrain_tex	kind=ice	texture=textures/ice.png
+terrain_tex	kind=rock	texture=textures/rock.png
+terrain_tex	kind=snow	texture=textures/snow.png
+item_type	index=0	name=herring	diam=1.0	height=1.0	above_ground=0.2	collectable=1	reset_point=0	texture=textures/herring_standard.png
+tree_type	index=0	name=tree3	diam=1.4	height=1.0	vary=0.5	texture=textures/shrub.png
+tree_type	index=1	name=tree1	diam=1.4	height=2.5	vary=0.5	texture=textures/tree.png
+tree_type	index=2	name=tree2	diam=1.4	height=2.5	vary=0.5	texture=textures/tree_barren.png
+item_type	index=1	name=flag	diam=1.0	height=1.0	above_ground=0.0	collectable=0	reset_point=0	texture=textures/flag.png
+item_type	index=2	name=finish	diam=9.0	height=6.0	above_ground=0.0	collectable=0	reset_point=0	texture=textures/finish.png	normal="0 0 1"
+item_type	index=3	name=start	diam=9.0	height=6.0	above_ground=0.0	collectable=0	reset_point=0	texture=textures/start.png	normal="0 0 1"
+item_type	index=4	name=float	diam=0.8	height=0.5	above_ground=0.0	collectable=0	reset_point=1
+preview	value=courses/contrib/sentinel_towers/preview.png

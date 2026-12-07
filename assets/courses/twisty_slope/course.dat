@@ -1,0 +1,20 @@
+course	slug=twisty_slope	name="Windy Slope"	author=	description="Tight twists make grabbing herring difficult. Hard turns will lead you to victory."
+dim	course_width=90	course_length=480	play_width=55	play_length=470
+grid	nx=90	ny=240
+angle	value=25
+elev_scale	value=7.0
+base_height	value=127
+start_pt	x=45.0	z=-3.5
+friction	ice=0.22	rock=0.9	snow=0.35
+terrain_tex	kind=ice	texture=textures/ice.png
+terrain_tex	kind=rock	texture=textures/rock.png
+terrain_tex	kind=snow	texture=textures/snow.png
+item_type	index=0	name=herring	diam=1.0	height=1.0	above_ground=0.2	collectable=1	reset_point=0	texture=textures/herring_standard.png
+tree_type	index=0	name=tree3	diam=1.4	height=1.0	vary=0.5	texture=textures/shrub.png
+tree_type	index=1	name=tree1	diam=1.4	height=2.5	vary=0.5	texture=textures/tree.png
+tree_type	index=2	name=tree2	diam=1.4	height=2.5	vary=0.5	texture=textures/tree_barren.png
+item_type	index=1	name=flag	diam=1.0	height=1.0	above_ground=0.0	collectable=0	reset_point=0	texture=textures/flag.png
+item_type	index=2	name=finish	diam=9.0	height=6.0	above_ground=0.0	collectable=0	reset_point=0	texture=textures/finish.png	normal="0 0 1"
+item_type	index=3	name=start	diam=9.0	height=6.0	above_ground=0.0	collectable=0	reset_point=0	texture=textures/start.png	normal="0 0 1"
+item_type	index=4	name=float	diam=0.8	height=0.5	above_ground=0.0	collectable=0	reset_point=1
+preview	value=courses/twisty_slope/preview.png

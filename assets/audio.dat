@@ -1,0 +1,13 @@
+music	screen=splash_screen	dir=music/start1-jt	loop=-1
+music	screen=start_screen	dir=music/start1-jt	loop=-1
+music	screen=credits_screen	dir=music/options1-jt	loop=-1
+music	screen=intro	dir=music/race1-jt	loop=-1
+music	screen=racing	dir=music/race1-jt	loop=-1
+music	screen=paused	dir=music/race1-jt	loop=-1
+music	screen=game_over	dir=music/wonrace1-jt	loop=1
+sound	event=tree_hit	files=sfx/tux_hit_tree1.raw
+sound	event=item_collect	files="sfx/fish_pickup1.raw sfx/fish_pickup2.raw sfx/fish_pickup3.raw"
+sound	event=snow_sound	files=sfx/tux_on_snow1.raw
+sound	event=flying_sound	files=sfx/tux_on_snow1.raw
+sound	event=rock_sound	files=sfx/tux_on_rock1.raw
+sound	event=ice_sound	files=sfx/tux_on_ice1.raw
