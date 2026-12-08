@@ -110,11 +110,12 @@ static char const TAG[] = "render";
 #define SPRITE_FLAT_BUDGET 1024
 
 // Flat-triangle headroom held back for Tux. tux_draw() submits its own mesh
-// (TUX_FACE_MAX 96 faces, back faces culled) straight through scene_tri, and
-// the engine drops whatever does not fit in the frame's triangle list *in
-// submission order*. Terrain is submitted after Tux, so reserving room here is
-// what guarantees Tux is never the thing that got dropped.
-#define TUX_TRI_RESERVE 128
+// (TUX_FACE_MAX faces, back faces culled, open sheets never culled) straight
+// through scene_tri, and the engine drops whatever does not fit in the frame's
+// triangle list *in submission order*. Terrain is submitted after Tux, so
+// reserving room here is what guarantees Tux is never the thing that got
+// dropped.
+#define TUX_TRI_RESERVE 192
 
 // Cull threshold on view-space forward depth. The engine clips geometry at the
 // near plane (RENDER_NEAR_CLIP_Z 0.1), so anything appreciably behind the eye
@@ -140,6 +141,9 @@ static char const TAG[] = "render";
 #define SKY_BANDS   8
 #define JOB_SKY     0u
 #define JOB_UPSCALE 1u
+// The flat colour behind a menu that has no race behind it. Submitted and
+// waited for inside one call, so it never overlaps the two above.
+#define JOB_UI      2u
 
 // How far along the light direction the engine's point light is placed.
 // se_light_t wants a position, not a direction; a point far along the course
@@ -174,6 +178,19 @@ static float const WORLD_UP[3] = { 0.0f, 1.0f, 0.0f };
 static se_ppa_layer_t s_layer;
 static bool           s_layer_tried;
 static bool           s_layer_ok;
+static bool           s_ppa_ok;   // se_ppa_init() worked: fills are available
+
+// The frozen hill a menu is opened over, cached in that same layer (see
+// render_backdrop() at the end of this file). s_backdrop_force_half makes
+// render_frame() draw into the layer even when the race renders at full
+// resolution, because the layer is where the cached picture lives.
+static bool  s_backdrop_valid;
+static float s_backdrop_pos[3];
+static bool  s_backdrop_force_half;
+
+static void backdrop_invalidate(void) {
+    s_backdrop_valid = false;
+}
 
 // ------------------------------------------------------------------
 // Vector helpers (the same set main/phys.c uses)
@@ -392,6 +409,10 @@ static quat_t quat_slerp(quat_t p, quat_t q, float alpha) {
 static bool  s_light_on;
 static float s_floor, s_range;
 static float s_light_pos[3];
+// The same light as a direction. se_light_t only takes a position, so the
+// per-centroid vectors are effectively this one vector; a game that lights
+// something by hand (Tux's specular term, see tux.c) needs the direction.
+static float s_light_dir[3];
 
 static float face_shade(float const p0[3], float const p1[3], float const p2[3],
                         float const cam[3], bool two_sided) {
@@ -553,6 +574,22 @@ static void apply_scene_light(render_t const* r, float const eye[3]) {
     s_light_pos[0] = light.x;
     s_light_pos[1] = light.y;
     s_light_pos[2] = light.z;
+
+    // Engine space, like s_light_pos: the z axis is what a course direction
+    // negates on the way in. Normalized so a caller can dot against it no
+    // matter what length its own vectors have.
+    float const ll = sqrtf(r->light.light_dir[0] * r->light.light_dir[0] +
+                           r->light.light_dir[1] * r->light.light_dir[1] +
+                           r->light.light_dir[2] * r->light.light_dir[2]);
+    if (ll > VEC_EPS) {
+        s_light_dir[0] = r->light.light_dir[0] / ll;
+        s_light_dir[1] = r->light.light_dir[1] / ll;
+        s_light_dir[2] = -r->light.light_dir[2] / ll;
+    } else {
+        s_light_dir[0] = 0.0f;
+        s_light_dir[1] = 1.0f;
+        s_light_dir[2] = 0.0f;
+    }
 }
 
 // ------------------------------------------------------------------
@@ -782,6 +819,20 @@ void render_camera_pos(render_t const* r, float out[3]) {
     out[2] = r->cam[2];
 }
 
+// Engine-space unit vector towards the course light, for the one thing this
+// game shades itself instead of handing to the engine (tux.c's specular).
+// False when the preset has no light, which is the caller's cue to skip the
+// term rather than light a face the engine is about to draw unlit.
+bool render_light_dir(float out[3]) {
+    if (!s_light_on) {
+        return false;
+    }
+    out[0] = s_light_dir[0];
+    out[1] = s_light_dir[1];
+    out[2] = s_light_dir[2];
+    return true;
+}
+
 // ------------------------------------------------------------------
 // Textures and the half-resolution layer
 // ------------------------------------------------------------------
@@ -821,6 +872,7 @@ static void ensure_layer(void) {
         ESP_LOGW(TAG, "no PPA: half-resolution rendering unavailable");
         return;
     }
+    s_ppa_ok = true;
     se_display_info_t info;
     se_display_info(&info);
     s_layer_ok = se_ppa_layer_alloc(&s_layer, DISPLAY_LOG_W / 2, DISPLAY_LOG_H / 2,
@@ -886,6 +938,7 @@ bool render_open(render_t* r, course_t const* course, char const* lighting_name)
     r->half_ok = s_layer_ok;
     r->cam_ready = false;
     memset(r->plyr_pos, 0, sizeof(r->plyr_pos));
+    backdrop_invalidate();
 
     ESP_LOGI(TAG, "course %s: %d objects, lighting %s, fog %s %.0f..%.0f, brightness %.2f, tint %d/%d",
              course->slug, course->object_count, r->light.name,
@@ -914,6 +967,7 @@ void render_close(render_t* r) {
     }
     r->course = NULL;
     r->cam_ready = false;
+    backdrop_invalidate();
 }
 
 bool render_set_lighting(render_t* r, char const* name) {
@@ -924,6 +978,8 @@ bool render_set_lighting(render_t* r, char const* name) {
         return false;
     }
     derive_lighting(r);
+    // A different preset is a different picture of the same hill.
+    backdrop_invalidate();
     return true;
 }
 
@@ -951,6 +1007,7 @@ void render_set_camera_mode(render_t* r, int mode) {
     if (r->cam_mode != mode) {
         r->cam_mode = mode;
         r->cam_ready = false;
+        backdrop_invalidate();
     }
 }
 
@@ -973,6 +1030,7 @@ void render_reset_camera(render_t* r) {
     // camera where the course puts it, with nothing to interpolate from.
     r->cam_ready = false;
     memset(r->plyr_pos, 0, sizeof(r->plyr_pos));
+    backdrop_invalidate();
 }
 
 // ------------------------------------------------------------------
@@ -1593,7 +1651,7 @@ void render_frame(render_t* r, phys_t const* p, pax_buf_t* fb, float dt) {
     se_scene_set_tint((uint8_t)(r->tint_rg + 0.5f), (uint8_t)(r->tint_b + 0.5f));
     scene_set_options(&(se_scene_options_t){.frustum_cull = true, .depth_order = true});
 
-    bool const       half   = r->half_on && s_layer_ok;
+    bool const       half   = (r->half_on || s_backdrop_force_half) && s_layer_ok;
     pax_buf_t* const target = half ? &s_layer.buf : fb;
     scene_set_render_scale(half ? 2 : 1);
 
@@ -1682,4 +1740,100 @@ void render_frame(render_t* r, phys_t const* p, pax_buf_t* fb, float dt) {
     r->n_drop = s_dropped + drop_tri + drop_ttri;
     ESP_LOGD(TAG, "draw %.1f ms: %d flat + %d textured, %d dropped",
              r->ms_draw, r->n_tri, r->n_ttri, r->n_drop);
+}
+
+// ------------------------------------------------------------------
+// The frozen hill behind a menu
+// ------------------------------------------------------------------
+// Every menu that can open over a race shows the hill it paused on, and that
+// picture does not move. Drawing it again anyway is what made those menus
+// answer a key press at the speed of a full 3D frame: the hill is the whole
+// cost of a menu frame. After the first frame the layer already holds it, so
+// a hit is one PPA upscale and nothing else.
+//
+// What moves the hill and the camera is where Tux is, so that is the cache
+// key. Everything that changes the picture without moving him -- another
+// course, another lighting preset, another camera mode, a camera that was
+// reset -- throws the cache away where it happens (see backdrop_invalidate()
+// at the top of this file).
+
+// Throw the cached backdrop away. Called by anything that puts Tux back at the
+// start line, which is a new hill to photograph without moving him anywhere.
+void render_backdrop_invalidate(render_t* r) {
+    if (r == NULL) {
+        return;
+    }
+    backdrop_invalidate();
+}
+
+void render_backdrop(render_t* r, phys_t const* p, pax_buf_t* fb) {
+    if (r == NULL || p == NULL || fb == NULL || r->course == NULL || !r->course->loaded) {
+        return;
+    }
+    if (!s_layer_ok) {
+        // No PPA, no layer: the only option left is to draw the hill again.
+        render_frame(r, p, fb, 0.0f);
+        return;
+    }
+
+    float pos[3];
+    phys_display_pos(p, pos);
+    bool hit = s_backdrop_valid;
+    for (int i = 0; i < 3 && hit; i++) {
+        hit = fabsf(pos[i] - s_backdrop_pos[i]) <= 1e-4f;
+    }
+
+    if (hit) {
+        int64_t const t0 = esp_timer_get_time();
+        se_ppa_layer_sync(&s_layer);
+        if (se_ppa_blit_scaled(fb, JOB_UPSCALE, &s_layer, 2)) {
+            se_ppa_wait_job(JOB_UPSCALE);
+            se_ppa_buf_invalidate(fb);   // the menu draws into fb next
+        }
+        r->ms_draw = (float)(esp_timer_get_time() - t0) * 1e-3f;
+        r->n_tri   = 0;
+        r->n_ttri  = 0;
+        r->n_drop  = 0;
+        return;
+    }
+
+    // Cold. The layer is half size, so this frame renders at half resolution
+    // whatever the race setting says: the cached picture has to be the one the
+    // upscale can put back, and a backdrop half a panel wide is not the place
+    // to spend the frame on detail.
+    s_backdrop_force_half = true;
+    render_frame(r, p, fb, 0.0f);
+    s_backdrop_force_half = false;
+
+    memcpy(s_backdrop_pos, pos, sizeof(s_backdrop_pos));
+    s_backdrop_valid = true;
+}
+
+// ------------------------------------------------------------------
+// The flat colour behind a menu
+// ------------------------------------------------------------------
+// A menu with no race behind it sits on one flat colour, and filling a whole
+// panel of it on the CPU is 768 KB of PSRAM writes -- the most expensive part
+// of a frame whose only other work is drawing a panel of text. The PPA fills
+// the same rect in well under a millisecond, which matters most on exactly
+// the frames that matter: a key press dirties the menu, so that frame has to
+// repaint, and it is the frame the player is waiting to see.
+//
+// Returns false when the PPA could not take the job, which is main.c's cue to
+// do it with pax_background() instead. After a true, `fb` is dropped from the
+// cache so the menu's panel dim reads the colour the PPA actually wrote.
+bool render_fill_backdrop(pax_buf_t* fb, uint32_t argb) {
+    if (fb == NULL) {
+        return false;
+    }
+    ensure_layer();   // the title screen needs the PPA too, before any course is open
+    if (!s_ppa_ok) {
+        return false;
+    }
+    if (!se_ppa_fill(fb, JOB_UI, 0, DISPLAY_LOG_H, argb)) {
+        return false;
+    }
+    se_ppa_wait_job(JOB_UI);
+    se_ppa_buf_invalidate(fb);   // the menu reads fb after this
+    return true;
 }

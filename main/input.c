@@ -7,6 +7,7 @@
 #include <stddef.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"   // the repeat clock, which is wall time, not the show clock
 #include "gl_input.h"      // merged polled key states (native + USB keyboard)
 #include "se_bindings.h"   // se_bindings_init / get / set
 
@@ -46,6 +47,39 @@ static bool s_confirm = false;   // Enter / Space / gamepad A
 static bool s_cancel = false;    // Esc, outside a race
 static bool s_backspace = false; // Backspace, outside a race
 static bool s_pause = false;     // the pause binding, anywhere
+
+// ------------------------------------------------------------------
+// Hold-to-repeat for the menu cursor
+// ------------------------------------------------------------------
+// badge_bsp_input.c does not build its key-repeat task for this target: a
+// held key produces exactly one press event, so walking a course list means
+// one press per hill. This is the repeat the menus need, synthesised from the
+// polled key state the engine already merges for the native keyboard and a
+// USB one -- which is also the only way to repeat a key the player rebound,
+// since a rebound key is not necessarily one the BSP would repeat.
+//
+// Timed off the wall clock rather than the frame delta: what a player waits
+// for is seconds, and a frame delta clamped for physics would make the menu
+// repeat faster or slower depending on the frame rate.
+// 450 ms of hold before a list starts walking felt like the menus were
+// thinking about it; 250 ms is about how long a player is willing to wait for
+// a held key to answer, and 80 ms per step is quick enough that reaching the
+// 13th hill takes a moment rather than a second and a half.
+#define MENU_REPEAT_START_US 250000   // hold this long before it starts repeating
+#define MENU_REPEAT_STEP_US   80000   // then this often
+
+typedef struct {
+    bsp_input_navigation_key_t key;
+    bool    held;      // held as of last frame (the press itself already latched)
+    int64_t stamp;     // us when the last edge -- the press or a repeat -- went out
+} menu_repeat_t;
+
+static menu_repeat_t s_repeat[4] = {
+    { BSP_INPUT_NAVIGATION_KEY_UP,    false, 0 },
+    { BSP_INPUT_NAVIGATION_KEY_DOWN,  false, 0 },
+    { BSP_INPUT_NAVIGATION_KEY_LEFT,  false, 0 },
+    { BSP_INPUT_NAVIGATION_KEY_RIGHT, false, 0 },
+};
 
 void input_init(void) {
     // The engine loads whatever the player rebound earlier out of NVS and
@@ -157,6 +191,45 @@ static bool held_nav(bsp_input_navigation_key_t key) {
     bool      held = false;
     esp_err_t res  = gl_input_read_navigation_key(key, &held);
     return (res == ESP_OK) && held;
+}
+
+void input_menu_repeat(void) {
+    // While racing, UP/DOWN/LEFT/RIGHT are not menu keys: LEFT/RIGHT steer
+    // (polled below) and everything a menu would act on is thrown away.
+    if (s_mode == INPUT_MODE_RACING) {
+        for (size_t i = 0; i < sizeof(s_repeat) / sizeof(s_repeat[0]); i++) {
+            s_repeat[i].held = false;
+        }
+        return;
+    }
+
+    int64_t const now = esp_timer_get_time();
+    for (size_t i = 0; i < sizeof(s_repeat) / sizeof(s_repeat[0]); i++) {
+        menu_repeat_t* const r = &s_repeat[i];
+        bool const held = held_nav(r->key);
+
+        if (!held) {
+            r->held = false;
+            continue;
+        }
+        if (!r->held) {
+            // First frame this key is seen held. input_handle_event() already
+            // latched the press, so this frame only starts the stopwatch.
+            r->held  = true;
+            r->stamp = now;
+            continue;
+        }
+        if (now - r->stamp < MENU_REPEAT_START_US) continue;
+
+        r->stamp = now;
+        switch (r->key) {
+            case BSP_INPUT_NAVIGATION_KEY_UP:    s_menu_nav    += +1; break;
+            case BSP_INPUT_NAVIGATION_KEY_DOWN:  s_menu_nav    += -1; break;
+            case BSP_INPUT_NAVIGATION_KEY_LEFT:  s_menu_horiz  += -1; break;
+            case BSP_INPUT_NAVIGATION_KEY_RIGHT: s_menu_horiz  += +1; break;
+            default: break;
+        }
+    }
 }
 
 void input_read_drive(phys_input_t* out) {

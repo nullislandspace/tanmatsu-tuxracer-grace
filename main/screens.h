@@ -30,6 +30,19 @@ void screens_update(void);
 // draws as the 3D view plus the HUD.
 void screens_draw(pax_buf_t* fb);
 
+// Frame skipping, for main.c's on_backdrop/on_render. The engine presents by
+// page-flipping between three framebuffers, so a screen nothing has touched is
+// already on the display and drawing it again is pure cost.
+//
+// screens_frame_can_skip() is true once such a screen has been drawn for three
+// frames running -- every buffer then holds this picture. screens_frame_done()
+// is called every frame after it, drawn or skipped alike. screens_invalidate()
+// forces the next frame to draw, for picture changes that come from somewhere
+// other than menu input (the test kit seeking a paused hill).
+bool screens_frame_can_skip(void);
+void screens_frame_done(void);
+void screens_invalidate(void);
+
 // Jump straight to a named screen, no keypresses: for the test kit
 // (main/testkit/devtest.h), which has to be able to name a screen and get
 // there without a hand at the keyboard. Returns false for a name it does not

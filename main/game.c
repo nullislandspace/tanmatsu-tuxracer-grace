@@ -150,6 +150,7 @@ bool game_start(int course_index, bool scored) {
         render_set_camera_mode(&s_game.render, settings_cam_mode());
         render_set_half_res(&s_game.render, settings_half_res());
         phys_restart(&s_game.phys);
+        render_backdrop_invalidate(&s_game.render);
     } else {
         game_stop();
         if (!course_load(&s_game.course, info->slug, mirror)) {
@@ -200,6 +201,7 @@ void game_stop(void) {
 void game_restart(void) {
     if (!s_game.active) return;
     phys_restart(&s_game.phys);   // also puts the herrings back on the hill
+    render_backdrop_invalidate(&s_game.render);
     s_game.running         = true;
     s_game.aborted         = false;
     s_game.finished        = false;
@@ -365,6 +367,13 @@ void game_seek(float t) {
 void game_draw(pax_buf_t* fb, float dt) {
     if (!s_game.active || !fb) return;
     render_frame(&s_game.render, &s_game.phys, fb, dt);
+}
+
+// The hill behind a menu. Where game_draw() is the race drawing itself, this
+// is the same view kept still, and cached: see render_backdrop().
+void game_draw_backdrop(pax_buf_t* fb) {
+    if (!s_game.active || !fb) return;
+    render_backdrop(&s_game.render, &s_game.phys, fb);
 }
 
 // ------------------------------------------------------------------

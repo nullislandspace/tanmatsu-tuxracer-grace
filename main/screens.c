@@ -55,10 +55,6 @@ static char const TAG[] = "tux_screens";
 // it; the engine scrolls the window and marks off-screen rows with a caret.
 #define COURSE_VISIBLE_ROWS 7
 
-// The result menu's panel height, named because the headline above the panel
-// has to know where the panel starts.
-#define RESULT_PANEL_H 0.56f
-
 // A menu is built, fed and drawn inside one frame, so one scratch row table
 // serves every state and every label/value pointer stays valid until the
 // next frame rebuilds it.
@@ -77,6 +73,12 @@ static int       s_cursor[APP_STATE_COUNT];
 // list jumps to the stored course).
 static app_state_t s_shown = APP_STATE_COUNT;
 
+// Which state the scratch table currently describes, and whether its rows
+// have gone stale (see prepare_menu). s_built starts out of range so the
+// first frame of any state builds.
+static app_state_t s_built   = APP_STATE_COUNT;
+static bool        s_rebuild = true;
+
 // The hill the menus are pointing at. Persisted when a race starts, so the
 // next run of the game opens on the hill you last raced.
 static int s_course = 0;
@@ -88,6 +90,38 @@ static app_state_t s_back = APP_STATE_TITLE;
 // Credits scroll position, in pixels of the first line's baseline; it runs
 // down toward the bottom of the screen, restarts when it has gone past.
 static float s_credit_y;
+
+// Whether the picture on the display has to be drawn again.
+//
+// The engine presents a frame by page-flipping between the display driver's
+// three framebuffers (se_run.c's se_present), so the buffer this frame draws
+// into is the one drawn into three frames ago. A menu that nothing has touched
+// draws exactly what it drew then, and the only real cost left in such a frame
+// is the flip itself: the flat backdrop fill and the panel dim are pure waste,
+// and on the menus they are the bulk of the frame -- which is what makes a
+// menu feel sluggish under a keypress. main.c asks screens_frame_can_skip()
+// before it draws anything.
+//
+// s_dirty is set by anything that can change the picture: a cursor step, a
+// toggled box, a stepped volume, a rebound key, a state change, the audio
+// menu's track name. s_steady counts the frames already drawn since the last
+// such change, and only from 3 on may a frame be skipped -- that is how many
+// frames the rotation needs to have put the new picture into every buffer.
+// Skipping earlier would show whatever an older screen left in that buffer.
+static bool s_dirty  = true;
+static int  s_steady = 0;
+
+// The audio menu prints the track that is really playing; it changes on its
+// own when a song ends, and that is the only picture change no key caused.
+static char s_track[VALUE_MAX];
+
+// Three buffers, so three frames have to be drawn before a frame can be
+// skipped; see screens_frame_can_skip().
+#define DRAW_ROTATION 3
+
+static void mark_dirty(void) {
+    s_dirty = true;
+}
 
 // ------------------------------------------------------------------
 // Small shared helpers
@@ -119,7 +153,8 @@ static char* slot(int row) {
 
 static int course_count(void) {
     int const n = course_index_count();
-    return n > ROW_MAX - 1 ? ROW_MAX - 1 : n;
+    // Two rows are not hills: "Race options..." and the Back row.
+    return n > ROW_MAX - 2 ? ROW_MAX - 2 : n;
 }
 
 static void clamp_course(void) {
@@ -127,6 +162,103 @@ static void clamp_course(void) {
     if (n <= 0) { s_course = 0; return; }
     if (s_course < 0) s_course = 0;
     if (s_course >= n) s_course = n - 1;
+}
+
+// ------------------------------------------------------------------
+// The last row: up one level, or out of the game
+// ------------------------------------------------------------------
+// Esc and Backspace already leave a menu, and the footer hint says so, but a
+// hint is not something you can point at, and on the hill list the two keys
+// that would leave it are the two the player is busy reading. So every menu
+// with somewhere to go back to *shows* the row, and the two screens that can
+// end the game show the way out to the launcher.
+//
+// se_menu_input() only ever reports that *a* row was activated, never what
+// that row means, so the build records which kind of row it put at the
+// bottom of the list and the handlers ask by kind instead of by index.
+typedef enum {
+    LAST_ROW_NONE = 0,
+    LAST_ROW_BACK,     // up one level, the same jump Esc makes
+    LAST_ROW_QUIT      // out of the game, back to the launcher
+} last_row_t;
+
+static last_row_t s_last_row = LAST_ROW_NONE;
+
+static void add_last_row(int row, last_row_t kind) {
+    s_rows[row] = (se_menu_row_t){
+        .label = (kind == LAST_ROW_QUIT) ? "Quit to launcher" : "Back",
+        .kind  = SE_MENU_VAL_NONE,
+    };
+    s_last_row = kind;
+}
+
+// ------------------------------------------------------------------
+// Panel height, from the rows that have to fit in it
+// ------------------------------------------------------------------
+// se_menu_draw() lays a menu out from the panel's top edge: TOP_PAD, the
+// title, a gap, the subtitle (or a shorter gap when there is none), the rows
+// at row_h pitch, and the hint at FOOTER_PAD above the panel's bottom edge.
+// Only panel_h is free, and a menu that asks for too little of it draws its
+// last rows over the hint and off the panel. So the height is computed from
+// the rows rather than chosen per menu, and -- when even a panel 90% of the
+// screen cannot hold them -- the pitch is squeezed first, down to the point
+// where two 28 px rows touch.
+//
+// Local copies of the engine's own constants (se_ui.c), which are not public.
+#define MENU_TITLE_PAD     SE_UI_TOP_PAD               // panel top -> title
+#define MENU_TITLE_GAP     14.0f                      // title -> first row
+#define MENU_SUB_GAP       (18.0f + 16.0f)            // subtitle -> first row
+#define MENU_PLAIN_GAP     14.0f                      // no subtitle
+#define MENU_FOOTER_PAD    SE_UI_FOOTER_PAD           // hint -> panel bottom
+#define MENU_TITLE_H_DEF   36.0f
+#define MENU_ROW_H_DEF     44.0f
+#define MENU_ROW_H_MIN     34.0f                      // 28 px text + 6 px air
+#define MENU_PANEL_H_MAX   0.90f                      // fraction of the screen
+
+static se_menu_def_t* fit_menu(se_menu_def_t* def) {
+    // Safety net first: a menu whose rows cannot fit even at the tightest
+    // pitch is scrolled instead of squeezed. The engine keeps the cursor in a
+    // window of `visible_rows` and marks the hidden rows with ^/v, and the
+    // cursor still counts over every row -- so this only changes how much is
+    // drawn, never which row is selected or how the game handles it.
+    float const chrome0 = MENU_TITLE_PAD
+                        + ((def->title_h > 0.0f) ? def->title_h : MENU_TITLE_H_DEF)
+                        + MENU_TITLE_GAP
+                        + (def->subtitle ? MENU_SUB_GAP : MENU_PLAIN_GAP)
+                        + SE_UI_ROW_TEXT_H + MENU_FOOTER_PAD;
+    int const room = 1 + (int)(((float)DISPLAY_LOG_H * MENU_PANEL_H_MAX - chrome0)
+                               / MENU_ROW_H_MIN);
+    if (room < 1) return def;                  // nothing sane fits: leave it alone
+    if (def->visible_rows == 0 || def->visible_rows > room) {
+        if (def->row_count > room) def->visible_rows = room;
+    }
+
+    int shown = def->row_count;
+    if (def->visible_rows > 0 && shown > def->visible_rows) shown = def->visible_rows;
+    if (shown < 1) shown = 1;
+
+    float const title_h = (def->title_h > 0.0f) ? def->title_h : MENU_TITLE_H_DEF;
+    float const row_h0  = (def->row_h   > 0.0f) ? def->row_h   : MENU_ROW_H_DEF;
+
+    float const chrome = MENU_TITLE_PAD + title_h + MENU_TITLE_GAP
+                       + (def->subtitle ? MENU_SUB_GAP : MENU_PLAIN_GAP)
+                       + SE_UI_ROW_TEXT_H + MENU_FOOTER_PAD;
+
+    float row_h = row_h0;
+    float const max_px = (float)DISPLAY_LOG_H * MENU_PANEL_H_MAX;
+    if (shown > 1) {
+        float const fit = (max_px - chrome) / (float)(shown - 1);
+        if (row_h > fit) row_h = fit;
+        if (row_h < MENU_ROW_H_MIN) row_h = MENU_ROW_H_MIN;
+    }
+    def->row_h = row_h;
+
+    float const need = chrome + (float)(shown - 1) * row_h;
+    float h = need / (float)DISPLAY_LOG_H;
+    if (h > MENU_PANEL_H_MAX) h = MENU_PANEL_H_MAX;
+    if (h < 0.30f) h = 0.30f;
+    def->panel_h = h;
+    return def;
 }
 
 // ------------------------------------------------------------------
@@ -223,28 +355,28 @@ static void draw_key_value(pax_buf_t* fb, float x, float y, float h,
 // ------------------------------------------------------------------
 // Menu construction, one builder per state
 // ------------------------------------------------------------------
-static se_menu_def_t const* build_title(void) {
-    s_row_count = 3;
+static se_menu_def_t* build_title(void) {
+    s_row_count = 4;
     s_rows[0] = (se_menu_row_t){ .label = "Race",    .kind = SE_MENU_VAL_NONE };
     s_rows[1] = (se_menu_row_t){ .label = "Options", .kind = SE_MENU_VAL_NONE };
     s_rows[2] = (se_menu_row_t){ .label = "Credits", .kind = SE_MENU_VAL_NONE };
+    add_last_row(3, LAST_ROW_QUIT);
 
     s_def = (se_menu_def_t){
         .title     = "Tux Racer",
         .subtitle  = "Slide a hill as fast as you can, eating herring on the way",
         .rows      = s_rows,
         .row_count = s_row_count,
-        .hint      = "up/down choose   Enter select   F1 quits",
+        .hint      = "up/down choose   Enter select   F1 or Quit exits",
         .title_h   = 56.0f,
         .row_h     = 48.0f,
         .value_dx  = 300.0f,
         .panel_w   = 0.74f,
-        .panel_h   = 0.62f,
     };
     return &s_def;
 }
 
-static se_menu_def_t const* build_course_select(void) {
+static se_menu_def_t* build_course_select(void) {
     int const n = course_count();
     for (int i = 0; i < n; i++) {
         course_info_t const* info = course_index_get(i);
@@ -259,19 +391,19 @@ static se_menu_def_t const* build_course_select(void) {
         };
     }
     s_rows[n] = (se_menu_row_t){ .label = "Race options...", .kind = SE_MENU_VAL_NONE };
-    s_row_count = n + 1;
+    add_last_row(n + 1, LAST_ROW_BACK);
+    s_row_count = n + 2;
 
     s_def = (se_menu_def_t){
         .title        = "Choose a hill",
         .subtitle     = NULL,
         .rows         = s_rows,
         .row_count    = s_row_count,
-        .hint         = "up/down hill   Enter race   Enter on options for lighting and camera",
+        .hint         = "up/down hill   Enter race   Back leaves the list",
         .title_h      = 36.0f,
         .row_h        = 40.0f,
         .value_dx     = 420.0f,
         .panel_w      = 0.90f,
-        .panel_h      = 0.84f,
         .visible_rows = COURSE_VISIBLE_ROWS,
     };
     return &s_def;
@@ -281,7 +413,7 @@ static se_menu_def_t const* build_course_select(void) {
 // wind. The last row's label depends on whether a race is already open
 // (paused behind this menu): then it restarts that race with the options
 // as they now are.
-static se_menu_def_t const* build_race_options(void) {
+static se_menu_def_t* build_race_options(void) {
     int const light_count = course_lighting_count();
     int const light = wrap_idx(settings_lighting_index(), light_count);
     snprintf(slot(0), VALUE_MAX, "%s", light_count ? course_lighting_name(light) : "-");
@@ -295,40 +427,41 @@ static se_menu_def_t const* build_race_options(void) {
     s_rows[2] = (se_menu_row_t){ .label = "Mirror hill", .kind = SE_MENU_VAL_CHECK, .checked = settings_mirror() };
     s_rows[3] = (se_menu_row_t){ .label = "Windy",       .kind = SE_MENU_VAL_CHECK, .checked = settings_windy() };
     s_rows[4] = (se_menu_row_t){ .label = live ? "Restart race" : "Start race", .kind = SE_MENU_VAL_NONE };
+    add_last_row(5, LAST_ROW_BACK);
+    s_row_count = 6;
 
     s_def = (se_menu_def_t){
         .title     = live ? game_course_name() : "Race options",
         .subtitle  = "Mirroring and wind build the hill, so they apply when a race starts",
         .rows      = s_rows,
         .row_count = s_row_count,
-        .hint      = "left/right change   Enter choose",
+        .hint      = "left/right change   Enter choose   Back returns",
         .title_h   = 36.0f,
         .row_h     = 46.0f,
         .value_dx  = 340.0f,
         .panel_w   = 0.74f,
-        .panel_h   = 0.62f,
     };
     return &s_def;
 }
 
-static se_menu_def_t const* build_settings(void) {
-    s_row_count = 4;
+static se_menu_def_t* build_settings(void) {
+    s_row_count = 5;
     s_rows[0] = (se_menu_row_t){ .label = "Race options...",  .kind = SE_MENU_VAL_NONE };
     s_rows[1] = (se_menu_row_t){ .label = "Half resolution",  .kind = SE_MENU_VAL_CHECK, .checked = settings_half_res() };
     s_rows[2] = (se_menu_row_t){ .label = "Audio settings...", .kind = SE_MENU_VAL_NONE };
     s_rows[3] = (se_menu_row_t){ .label = "Controls...",      .kind = SE_MENU_VAL_NONE };
+    add_last_row(4, LAST_ROW_BACK);
 
     s_def = (se_menu_def_t){
         .title     = "Options",
         .subtitle  = "Half resolution draws the hill at quarter size and scales it up",
         .rows      = s_rows,
         .row_count = s_row_count,
-        .hint      = "up/down choose   Enter open   Esc back",
+        .hint      = "up/down choose   Enter open   Back returns",
         .title_h   = 40.0f,
         .row_h     = 50.0f,
         .value_dx  = 360.0f,
         .panel_w   = 0.74f,
-        .panel_h   = 0.58f,
     };
     return &s_def;
 }
@@ -336,33 +469,33 @@ static se_menu_def_t const* build_settings(void) {
 // Every switch the engine's mixer actually has: one gate per group, one
 // volume per group, and the music slot. Changing any of them calls
 // settings_apply_audio(), which is the only place the mixer is told.
-static se_menu_def_t const* build_audio_settings(void) {
+static se_menu_def_t* build_audio_settings(void) {
     snprintf(slot(5), VALUE_MAX, "%s", music_track()[0] ? music_track() : "silent");
 
-    s_row_count = 6;
+    s_row_count = 7;
     s_rows[0] = (se_menu_row_t){ .label = "Music",         .kind = SE_MENU_VAL_CHECK, .checked = settings_music_on() };
     s_rows[1] = (se_menu_row_t){ .label = "Music volume",  .kind = SE_MENU_VAL_RANGE, .range_pct = settings_music_volume() };
     s_rows[2] = (se_menu_row_t){ .label = "Sound effects", .kind = SE_MENU_VAL_CHECK, .checked = settings_sfx_on() };
     s_rows[3] = (se_menu_row_t){ .label = "Sound volume",  .kind = SE_MENU_VAL_RANGE, .range_pct = settings_sfx_volume() };
     s_rows[4] = (se_menu_row_t){ .label = "Surface hum",   .kind = SE_MENU_VAL_CHECK, .checked = settings_hum_on() };
     s_rows[5] = (se_menu_row_t){ .label = "Track",         .kind = SE_MENU_VAL_TEXT,  .value = slot(5) };
+    add_last_row(6, LAST_ROW_BACK);
 
     s_def = (se_menu_def_t){
         .title     = "Audio",
         .subtitle  = "Music, the sampled effects, and the sound of the surface under Tux",
         .rows      = s_rows,
         .row_count = s_row_count,
-        .hint      = "left/right volume   Enter toggle   Esc back",
+        .hint      = "left/right volume   Enter toggle   Back returns",
         .title_h   = 36.0f,
         .row_h     = 46.0f,
         .value_dx  = 340.0f,
         .panel_w   = 0.76f,
-        .panel_h   = 0.68f,
     };
     return &s_def;
 }
 
-static se_menu_def_t const* build_controls(void) {
+static se_menu_def_t* build_controls(void) {
     int const n = CONTROL_KEY_COUNT;
     for (int i = 0; i < n; i++) {
         s_rows[i] = (se_menu_row_t){
@@ -374,19 +507,19 @@ static se_menu_def_t const* build_controls(void) {
         };
     }
     s_rows[n] = (se_menu_row_t){ .label = "Reset to defaults", .kind = SE_MENU_VAL_NONE };
-    s_row_count = n + 1;
+    add_last_row(n + 1, LAST_ROW_BACK);
+    s_row_count = n + 2;
 
     s_def = (se_menu_def_t){
         .title     = "Controls",
         .subtitle  = "Left and Right default to Esc and Backspace, the racing layout",
         .rows      = s_rows,
         .row_count = s_row_count,
-        .hint      = "Enter rebind the key   then press the new key   Esc back",
+        .hint      = "Enter rebind a key   Back returns",
         .title_h   = 36.0f,
         .row_h     = 42.0f,
         .value_dx  = 320.0f,
         .panel_w   = 0.72f,
-        .panel_h   = 0.78f,
     };
     return &s_def;
 }
@@ -394,7 +527,7 @@ static se_menu_def_t const* build_controls(void) {
 // The pause menu. Lighting and camera are editable here because they show
 // up immediately: the hill behind the panel is the frozen race, and the
 // options go straight into the open renderer.
-static se_menu_def_t const* build_paused(void) {
+static se_menu_def_t* build_paused(void) {
     int const light_count = course_lighting_count();
     int const light = wrap_idx(settings_lighting_index(), light_count);
     snprintf(slot(0), VALUE_MAX, "%s", light_count ? course_lighting_name(light) : "-");
@@ -408,6 +541,8 @@ static se_menu_def_t const* build_paused(void) {
     s_rows[3] = (se_menu_row_t){ .label = "Camera",         .kind = SE_MENU_VAL_TEXT, .value = slot(1) };
     s_rows[4] = (se_menu_row_t){ .label = "Options...",     .kind = SE_MENU_VAL_NONE };
     s_rows[5] = (se_menu_row_t){ .label = "Quit race",      .kind = SE_MENU_VAL_NONE };
+    add_last_row(6, LAST_ROW_QUIT);
+    s_row_count = 7;
 
     s_def = (se_menu_def_t){
         .title     = "Paused",
@@ -419,12 +554,11 @@ static se_menu_def_t const* build_paused(void) {
         .row_h     = 44.0f,
         .value_dx  = 320.0f,
         .panel_w   = 0.70f,
-        .panel_h   = 0.76f,
     };
     return &s_def;
 }
 
-static se_menu_def_t const* build_result(void) {
+static se_menu_def_t* build_result(void) {
     game_t const* g = game_current();
     uint32_t const best = records_best_time_cs(g->course_index);
     char* head = slot(0);
@@ -445,46 +579,58 @@ static se_menu_def_t const* build_result(void) {
     s_rows[0] = (se_menu_row_t){ .label = "Race again",     .kind = SE_MENU_VAL_NONE };
     s_rows[1] = (se_menu_row_t){ .label = "Choose another hill", .kind = SE_MENU_VAL_NONE };
     s_rows[2] = (se_menu_row_t){ .label = "Title screen",   .kind = SE_MENU_VAL_NONE };
+    add_last_row(3, LAST_ROW_QUIT);
+    s_row_count = 4;
 
     s_def = (se_menu_def_t){
         .title     = game_course_name(),
         .subtitle  = line,
         .rows      = s_rows,
         .row_count = s_row_count,
-        .hint      = g->new_record ? "New best time for this hill!" : "up/down choose   Enter select",
+        .hint      = g->new_record ? "New best time for this hill!"
+                                   : "up/down choose   Enter select   F1 or Quit exits",
         .title_h   = 36.0f,
         .row_h     = 46.0f,
         .value_dx  = 320.0f,
         .panel_w   = 0.72f,
-        .panel_h   = RESULT_PANEL_H,
     };
     return &s_def;
 }
 
-static se_menu_def_t const* build_menu(app_state_t state) {
+static se_menu_def_t* build_menu(app_state_t state) {
+    // Which kind of row the builders put at the bottom of the list, if any.
+    s_last_row = LAST_ROW_NONE;
     switch (state) {
-        case APP_STATE_TITLE:         return build_title();
-        case APP_STATE_COURSE_SELECT: return build_course_select();
-        case APP_STATE_RACE_OPTIONS:  return build_race_options();
-        case APP_STATE_SETTINGS:      return build_settings();
-        case APP_STATE_AUDIO_SETTINGS: return build_audio_settings();
-        case APP_STATE_CONTROLS:      return build_controls();
-        case APP_STATE_PAUSED:        return build_paused();
-        case APP_STATE_RESULT:        return build_result();
-        default:                      return build_title();
+        case APP_STATE_TITLE:         fit_menu(build_title()); break;
+        case APP_STATE_COURSE_SELECT: fit_menu(build_course_select()); break;
+        case APP_STATE_RACE_OPTIONS:  fit_menu(build_race_options()); break;
+        case APP_STATE_SETTINGS:      fit_menu(build_settings()); break;
+        case APP_STATE_AUDIO_SETTINGS: fit_menu(build_audio_settings()); break;
+        case APP_STATE_CONTROLS:      fit_menu(build_controls()); break;
+        case APP_STATE_PAUSED:        fit_menu(build_paused()); break;
+        case APP_STATE_RESULT:        fit_menu(build_result()); break;
+        default:                      fit_menu(build_title()); break;
     }
+    return &s_def;
 }
 
 // ------------------------------------------------------------------
 // One frame's worth of menu
 // ------------------------------------------------------------------
-// The definition is rebuilt before the menu is *fed* and again before it is
-// drawn, because handling this frame's input can change which state is
-// showing -- and the frame must show the menu of the state it ends in, not
-// the one it started in. Rebuilding is a handful of snprintf calls, so
-// doing it twice is cheaper than reasoning about which rows are stale.
+// The rows are a snapshot of the settings -- a checked box is the value as
+// it was when the row was built -- so they are rebuilt whenever something
+// could have changed them: a state change, or any input this frame acted on.
+// Otherwise the table that was built for the previous frame is still exactly
+// right, and a menu frame is the engine drawing a table rather than this
+// module refilling one twice over.
 static void prepare_menu(app_state_t state) {
-    s_menu.def = build_menu(state);
+    if (s_rebuild || s_built != state) {
+        s_menu.def = build_menu(state);
+        s_built    = state;
+        s_rebuild  = false;
+    } else {
+        s_menu.def = &s_def;
+    }
 
     int       c = s_cursor[state];
     int const n = s_menu.def ? s_menu.def->row_count : 0;
@@ -503,14 +649,29 @@ typedef struct {
     int              cursor;
 } menu_nav_t;
 
+// Did this frame activate the menu's bottom row, and is that row the kind
+// this handler is looking for? The index is what se_menu_input() reports, so
+// the check is "the last row, of this kind".
+static bool activated_kind(menu_nav_t const nav, last_row_t kind) {
+    if (nav.result != SE_MENU_RESULT_ACTIVATED) return false;
+    if (s_last_row != kind) return false;
+    if (s_menu.def == NULL) return false;
+    return nav.cursor == s_menu.def->row_count - 1;
+}
+
 static menu_nav_t pump_menu(app_state_t state) {
     menu_nav_t nav = { SE_MENU_RESULT_NONE, 0, 0 };
 
     prepare_menu(state);
+    int const before = s_menu.cursor;
 
+    // Every step this frame asked for, not one: a held cursor key repeats
+    // (input_menu_repeat), a USB keyboard repeats on its own, and two
+    // presses inside one long frame are two steps. se_menu_input clamps at
+    // the ends of the list, so the extra steps cost nothing.
     int const nav_step = input_consume_menu_nav();
-    if (nav_step > 0)      se_menu_input(&s_menu, SE_MENU_ACT_UP);
-    else if (nav_step < 0) se_menu_input(&s_menu, SE_MENU_ACT_DOWN);
+    for (int i = 0; i < nav_step; i++)  se_menu_input(&s_menu, SE_MENU_ACT_UP);
+    for (int i = 0; i < -nav_step; i++) se_menu_input(&s_menu, SE_MENU_ACT_DOWN);
 
     nav.horiz = input_consume_menu_horiz();
     if (nav.horiz < 0) {
@@ -534,6 +695,11 @@ static menu_nav_t pump_menu(app_state_t state) {
 
     s_cursor[state] = s_menu.cursor;
     nav.cursor      = s_menu.cursor;
+    // A moved cursor is a redraw all on its own: the chevron and the
+    // highlighted row are part of the picture, and se_menu_input clamps at the
+    // ends rather than wrapping, so "the cursor moved" is exactly "a step was
+    // consumed" except at the ends of the list.
+    if (nav.cursor != before || nav_step != 0 || nav.horiz != 0) mark_dirty();
     return nav;
 }
 
@@ -580,6 +746,7 @@ static void race_selected_course(void) {
 // What each menu does with an activated / changed row
 // ------------------------------------------------------------------
 static void handle_title(menu_nav_t const nav) {
+    if (activated_kind(nav, LAST_ROW_QUIT)) { app_exit_to_launcher(); return; }
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;   // the title has nowhere to go back to
     switch (nav.cursor) {
         case 0: app_state = APP_STATE_COURSE_SELECT; break;
@@ -599,11 +766,13 @@ static void handle_course_select(menu_nav_t const nav) {
     if (nav.result == SE_MENU_RESULT_BACK) { app_state = APP_STATE_TITLE; return; }
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
 
-    if (nav.cursor >= n) {
+    if (activated_kind(nav, LAST_ROW_BACK)) { app_state = APP_STATE_TITLE; return; }
+    if (nav.cursor == n) {
         s_back = APP_STATE_COURSE_SELECT;
         app_state = APP_STATE_RACE_OPTIONS;
         return;
     }
+    if (nav.cursor > n) return;   // can only be the Back row, handled above
     s_course = nav.cursor;
     race_selected_course();
 }
@@ -613,6 +782,7 @@ static void handle_race_options(menu_nav_t const nav) {
 
     handle_option_rows(nav);
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
+    if (activated_kind(nav, LAST_ROW_BACK)) { app_state = s_back; return; }
 
     switch (nav.cursor) {
         case 2: settings_set_mirror(!settings_mirror()); break;
@@ -635,6 +805,7 @@ static void handle_race_options(menu_nav_t const nav) {
 static void handle_settings(menu_nav_t const nav) {
     if (nav.result == SE_MENU_RESULT_BACK) { app_state = s_back; return; }
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
+    if (activated_kind(nav, LAST_ROW_BACK)) { app_state = s_back; return; }
 
     switch (nav.cursor) {
         case 0: s_back = APP_STATE_SETTINGS; app_state = APP_STATE_RACE_OPTIONS; break;
@@ -672,6 +843,7 @@ static void handle_audio_settings(menu_nav_t const nav) {
     }
 
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
+    if (activated_kind(nav, LAST_ROW_BACK)) { app_state = s_back; return; }
     switch (nav.cursor) {
         case 0: settings_set_music_on(!settings_music_on()); break;
         case 2: settings_set_sfx_on(!settings_sfx_on()); break;
@@ -683,6 +855,7 @@ static void handle_audio_settings(menu_nav_t const nav) {
 static void handle_controls(menu_nav_t const nav) {
     if (nav.result == SE_MENU_RESULT_BACK) { app_state = s_back; return; }
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
+    if (activated_kind(nav, LAST_ROW_BACK)) { app_state = s_back; return; }
 
     if (nav.cursor == CONTROL_KEY_COUNT) {
         input_reset_controls();
@@ -706,6 +879,11 @@ static void handle_paused(menu_nav_t const nav) {
 
     handle_option_rows(nav);
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
+    if (activated_kind(nav, LAST_ROW_QUIT)) {
+        game_stop();
+        app_exit_to_launcher();
+        return;
+    }
 
     switch (nav.cursor) {
         case 0: resume_race(); break;
@@ -735,6 +913,13 @@ static void handle_result(menu_nav_t const nav) {
         return;
     }
     if (nav.result != SE_MENU_RESULT_ACTIVATED) return;
+    if (activated_kind(nav, LAST_ROW_QUIT)) {
+        // The hill's textures and its PSRAM go with the game, so tear the
+        // race down first even though nothing after this returns.
+        game_stop();
+        app_exit_to_launcher();
+        return;
+    }
 
     switch (nav.cursor) {
         case 0:
@@ -844,8 +1029,10 @@ static void credits_box(pax_buf_t* fb, float* top, float* bot, float* text_x) {
 
 static void handle_credits(void) {
     int const nav_step = input_consume_menu_nav();
-    if (nav_step < 0) s_credit_y += CREDIT_STEP;
-    else if (nav_step > 0) s_credit_y -= CREDIT_STEP;
+    // The same step count pump_menu() walks a menu with, so a held key
+    // scrolls the credits at the rate it walks a course list.
+    if (nav_step != 0) mark_dirty();   // a scrolled line is a new picture
+    s_credit_y -= (float)nav_step * CREDIT_STEP;
     if (s_credit_y < 0.0f)      s_credit_y = 0.0f;
     // The lower end is clamped here, the upper one in screens_draw(): only
     // the draw knows how tall the viewport on this screen actually is.
@@ -867,6 +1054,8 @@ void screens_init(void) {
     clamp_course();
     for (int i = 0; i < APP_STATE_COUNT; i++) s_cursor[i] = 0;
     s_shown = APP_STATE_COUNT;
+    s_built   = APP_STATE_COUNT;
+    s_rebuild = true;
     ESP_LOGI(TAG, "%d hills available, last raced %d", course_count(), s_course);
 }
 
@@ -889,6 +1078,37 @@ static void on_entry(app_state_t state) {
             break;
     }
     s_shown = state;
+    s_rebuild = true;   // a fresh screen always rebuilds its own rows
+}
+
+// Can this frame's screens be skipped? Only true for a screen that nothing
+// has changed for at least DRAW_ROTATION frames, which is when the engine's
+// three flip buffers all already hold this exact picture. main.c asks it once
+// per frame, before the backdrop and screens_draw(); a RACING frame is never
+// skipped there, and neither is a frame the test kit moved the clock on.
+bool screens_frame_can_skip(void) {
+    if (s_dirty) return false;
+    return s_steady >= DRAW_ROTATION;
+}
+
+// Called by main.c when the frame is finished -- drawn or skipped, both.
+// Publishes the picture as "already on the display" and runs the count that
+// makes a later skip legal.
+void screens_frame_done(void) {
+    if (s_dirty) {
+        s_dirty  = false;
+        s_steady = 1;
+    } else if (s_steady < DRAW_ROTATION) {
+        s_steady++;
+    }
+}
+
+// Change the picture by some route no menu input went through -- the test kit
+// seeking a paused hill further down the slope, which redraws the hill behind
+// the panel. Cheap: it only says "draw the next frame".
+void screens_invalidate(void) {
+    mark_dirty();
+    s_steady = 0;
 }
 
 // Go to a screen as if the player had walked the menus to it, for the test
@@ -993,6 +1213,12 @@ void screens_update(void) {
     }
 
     menu_nav_t const nav = pump_menu(app_state);
+    // Anything the menus acted on changed what a row shows: a box, a volume,
+    // a lighting preset, a rebound key. That is the signal to rebuild.
+    if (nav.result != SE_MENU_RESULT_NONE || nav.horiz != 0) {
+        s_rebuild = true;   // a row's value is a snapshot taken when built
+        mark_dirty();
+    }
     switch (app_state) {
         case APP_STATE_TITLE:          handle_title(nav); break;
         case APP_STATE_COURSE_SELECT:  handle_course_select(nav); break;
@@ -1003,6 +1229,13 @@ void screens_update(void) {
         case APP_STATE_PAUSED:         handle_paused(nav); break;
         case APP_STATE_RESULT:         handle_result(nav); break;
         default: break;
+    }
+
+    // The audio menu shows the track that is playing, and the track moves on
+    // when a song ends. Nothing was pressed, so nothing above noticed.
+    if (app_state == APP_STATE_AUDIO_SETTINGS && strcmp(music_track(), s_track) != 0) {
+        s_rebuild = true;   // the Track row prints it
+        mark_dirty();
     }
 }
 
@@ -1018,8 +1251,9 @@ static void draw_result_headline(pax_buf_t* fb) {
     float const         x    = (fbw - size.x) * 0.5f;
     // Just above the result panel, whose top edge is this menu's panel_h
     // fraction of the screen (see build_result).
-    float const panel_top = fbh * (1.0f - RESULT_PANEL_H) * 0.5f;
-    float const         y    = panel_top - 24.0f;
+    float panel_top = fbh * (1.0f - s_def.panel_h) * 0.5f;
+    float y = panel_top - 8.0f - h;
+    if (y < 0.0f) y = 0.0f;   // a tall panel must not push it off screen
     rendertext_draw(fb, g->aborted ? SE_UI_COL_NORMAL : SE_UI_COL_TITLE, NULL, h, x, y, text);
 }
 
@@ -1056,6 +1290,10 @@ void screens_draw(pax_buf_t* fb) {
     }
 
     prepare_menu(app_state);
-    if (app_state == APP_STATE_RESULT) draw_result_headline(fb);
     se_menu_draw(&s_menu, fb);
+    if (app_state == APP_STATE_AUDIO_SETTINGS)
+        snprintf(s_track, sizeof(s_track), "%s", music_track());
+    // After the menu: the headline sits just above the panel, and se_menu_draw
+    // dims everything under the panel, so drawing it first would dim it.
+    if (app_state == APP_STATE_RESULT) draw_result_headline(fb);
 }

@@ -85,3 +85,10 @@ bool input_consume_confirm(void);       // Enter / Space / gamepad A
 bool input_consume_cancel(void);        // Esc, outside a race
 bool input_consume_backspace(void);     // Backspace, outside a race
 bool input_consume_pause(void);         // the pause binding, anywhere
+
+// Hold-to-repeat for the cursor keys, once per frame, before the menus read
+// their edges. The BSP does not repeat a held key at all (its repeat task is
+// not built for this target), so without this a 15-row course list needs 15
+// presses. No-ops while racing, where those same keys are steering and are
+// read as held state by input_read_drive().
+void input_menu_repeat(void);

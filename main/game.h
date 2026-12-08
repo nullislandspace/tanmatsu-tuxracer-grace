@@ -110,6 +110,10 @@ bool game_update(float dt);
 // camera without moving it, which is what the paused screens do.
 void game_draw(pax_buf_t* fb, float dt);
 
+// The hill as it stands, behind a menu: game_draw() with nobody moving and a
+// cache, so a menu over a paused race does not pay for the hill per frame.
+void game_draw_backdrop(pax_buf_t* fb);
+
 // Fast-forward the open race to `t` seconds of race time with nobody at the
 // wheel: fixed steps, no input, no sounds, no HUD message. Used by the test
 // kit (main/testkit/devtest.h), whose shot tests SET the clock to an absolute

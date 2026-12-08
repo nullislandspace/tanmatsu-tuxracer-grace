@@ -63,9 +63,20 @@ ASSETS := $(MUSIC) $(SFX) $(TEXTURES) $(COURSES) $(LIGHTING)
 # files; ASSETS itself stays device-relative, which is what main/ asks for.
 ASSET_FILES := $(addprefix assets/,$(ASSETS))
 
-# Every directory those need on the card, parents before children (sort
-# puts "courses/" ahead of "courses/bunny_hill/" because it is a prefix).
-ASSET_DIRS := $(patsubst %/,%,$(filter-out ./,$(sort $(dir $(ASSETS)))))
+# Every directory those need on the card, parents before children (sort puts
+# "courses" ahead of "courses/contrib" because it is a prefix).
+#
+# Every ancestor has to be in the list, not only the directory a file sits in:
+# courses/contrib/<slug> and music/<playlist> are two levels deep, and the two
+# directories that hold no asset of their own -- courses/contrib and music --
+# are exactly the ones $(dir) misses. BadgeLink's mkdir is a plain mkdir() on
+# the badge (badgelink_fs_mkdir in ../tanmatsu-graceloader), one level, and it
+# answers EEXIST or ENOENT, so a missing parent is an upload that goes nowhere.
+define dir_with_ancestors
+$(if $(1),$(1) $(call dir_with_ancestors,$(filter-out .,$(patsubst %/,%,$(dir $(1))))))
+endef
+
+ASSET_DIRS := $(sort $(filter-out .,$(call dir_with_ancestors,$(patsubst %/,%,$(dir $(ASSETS))))))
 
 MAKEFLAGS += --silent
 
@@ -239,8 +250,8 @@ install: build metadata
 	$(call UPLOAD,assets/audio.dat,$(APP_INSTALL_PATH)/audio.dat)
 	@echo "Asset directories: $(words $(ASSET_DIRS))"
 	@for d in $(ASSET_DIRS); do \
-	  ( cd badgelink/tools && ./badgelink.sh $(BADGELINK_CONN) fs mkdir $(APP_INSTALL_PATH)/$$d >/dev/null 2>&1 ); \
-	done
+	  ( cd badgelink/tools && ./badgelink.sh $(BADGELINK_CONN) fs mkdir $(APP_INSTALL_PATH)/$$d >/dev/null 2>&1 ) || true; \
+	done; echo "  $(words $(ASSET_DIRS)) asset director(y|ies) ensured"
 	@echo "Assets: $(words $(ASSETS))"
 	@for a in $(ASSETS); do \
 	  ( cd badgelink/tools && ./badgelink.sh $(BADGELINK_CONN) fs upload $(APP_INSTALL_PATH)/$$a ../../assets/$$a >/dev/null ) || exit 1; \

@@ -129,6 +129,29 @@ void render_reset_camera(render_t* r);
 // it; pass 0 to re-place the camera without smoothing (the paused screen).
 void render_frame(render_t* r, phys_t const* p, pax_buf_t* fb, float dt);
 
+// The frozen hill a menu is opened over. Same picture render_frame() would
+// draw with dt == 0, but the first frame caches it in the half-resolution
+// layer and every frame after that is one PPA upscale, which is what makes a
+// menu over a race answer a key press. `fb` ends up ready for the menu to be
+// drawn over it, exactly as after render_frame().
+void render_backdrop(render_t* r, phys_t const* p, pax_buf_t* fb);
+
+// Drop that cache. render_frame() itself never fills it, so a race that drew
+// full frames does not leave a half-size hill behind by accident -- this is
+// for the callers that change what the hill looks like without drawing it.
+void render_backdrop_invalidate(render_t* r);
+
+// The flat colour behind a menu, filled by the PPA instead of the CPU.
+// Returns false when the PPA is unavailable and the caller should fall back
+// to pax_background(). True leaves `fb` cache-invalidated, ready for the
+// menu to be drawn over it.
+bool render_fill_backdrop(pax_buf_t* fb, uint32_t argb);
+
 // Where the camera ended up, for anything that needs to know what the player
 // is looking at (the minimap, a future replay camera).
 void render_camera_pos(render_t const* r, float out[3]);
+
+// Engine-space unit vector towards the course light, or false when the active
+// lighting preset has none. For geometry this file lights by hand rather than
+// submitting to the engine's shading (tux.c's specular term).
+bool render_light_dir(float out[3]);

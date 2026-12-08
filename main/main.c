@@ -57,6 +57,7 @@
 #include "input.h"
 #include "music.h"
 #include "records.h"
+#include "render.h"
 #include "screens.h"
 #include "settings.h"
 #include "sfx.h"
@@ -86,6 +87,14 @@ static char const TAG[] = "tux_main";
 // on_render needs the step physics just used; on_update has it and
 // on_render does not, so the frame publishes it.
 static float s_dt = 0.0f;
+
+// Whether this frame draws anything at all. on_update decides it, once, after
+// the menus have run; on_backdrop and on_render both honour it. See
+// screens_frame_can_skip(): the engine presents by page-flip, so a menu nobody
+// has touched is already on the display in all three buffers, and repainting
+// it -- a 768 KB backdrop fill plus a panel dim plus the text -- is what makes
+// the menus feel sluggish under a keypress.
+static bool s_skip_frame = false;
 
 // The show clock as the game saw it last frame, and what is playing now.
 static double s_show_last;
@@ -259,6 +268,13 @@ static void on_init(void* user) {
     devtest_start(&TEST);
 }
 
+// Leaving the app: the setting the player changed half a second ago is still
+// worth having, and se_run() gets here before the display and audio go down.
+static void on_shutdown(void* user) {
+    (void)user;
+    settings_flush();
+}
+
 static void on_input(bsp_input_event_t const* ev, void* user) {
     (void)user;
     input_handle_event(ev);
@@ -322,6 +338,11 @@ static void on_update(float dt, void* user) {
 
     handle_pause_key();
 
+    // Held cursor keys repeat here, before the menus read their edges. The
+    // BSP does not repeat a key for this target, so without this a course
+    // list needs one press per hill.
+    input_menu_repeat();
+
     // Menus before the race: a menu can end a pause or start a race, and
     // the result of that should be visible in this same frame.
     screens_update();
@@ -347,11 +368,29 @@ static void on_update(float dt, void* user) {
         // been at. A paused picture does not move on its own, so this is the
         // only way to see it further down the slope.
         game_seek(race_t);
+        screens_invalidate();   // a different hill behind the panel is a new picture
     }
+
+    // Persistence, batched: a setting lands in RAM the moment it is changed
+    // and only reaches the flash once the player has stopped changing it. A
+    // setting that survives to a state change is written there instead, so
+    // whatever the player was looking at when they left the menu is what the
+    // next menu -- or the next boot -- shows.
+    static app_state_t s_prev_state;
+    if (app_state != s_prev_state) {
+        settings_flush();
+        s_prev_state = app_state;
+    }
+    settings_flush_idle();
 
     // Last, so a menu that changed state this frame already gets the music
     // that state uses.
     music_for_state(app_state);
+
+    // Whether this frame has to be drawn. A race always is. A menu is only
+    // worth drawing when something changed it, or when the flip buffers have
+    // not all caught up with the picture they are supposed to be showing.
+    s_skip_frame = (app_state != APP_STATE_RACING) && screens_frame_can_skip();
 }
 
 // ------------------------------------------------------------------
@@ -365,10 +404,30 @@ static void on_backdrop(pax_buf_t* fb, void* user) {
     (void)user;
     if (!fb) return;
 
-    if (game_active() && app_state != APP_STATE_RACING) {
-        game_draw(fb, 0.0f);
+    if (s_skip_frame) return;   // the buffer already shows this frame's backdrop
+
+    if (app_state == APP_STATE_RACING) {
+        // Nothing to do: the 3D pass paints every row of the panel itself,
+        // gradient bands above the horizon and a fill below it, and at half
+        // resolution the upscale overwrites the whole framebuffer. Filling a
+        // panel of backdrop here was ~10 ms of work thrown straight away.
+        if (!game_active()) {
+            pax_background(fb, BACKDROP_ARGB);   // no hill to draw: stay clean
+        }
+        return;
+    }
+
+    if (game_active()) {
+        game_draw_backdrop(fb);
     } else {
-        pax_background(fb, BACKDROP_ARGB);
+        // The PPA fills a whole panel of flat colour; the CPU only does it
+        // when the PPA refused. That fill is the bulk of a menu frame, and a
+        // menu frame is what a key press is waiting for.
+        prof_begin(PROF_UI);
+        if (!render_fill_backdrop(fb, BACKDROP_ARGB)) {
+            pax_background(fb, BACKDROP_ARGB);
+        }
+        prof_end(PROF_UI);
     }
 }
 
@@ -379,8 +438,14 @@ static void on_render(pax_buf_t* fb, void* user) {
     if (app_state == APP_STATE_RACING) {
         game_draw(fb, s_dt);
         hud_draw(fb, game_current());
+    } else if (s_skip_frame) {
+        // Nothing to draw: see on_update. The picture is already in this
+        // buffer, left there by the frame three frames back.
+        (void)0;
     } else {
+        prof_begin(PROF_UI);
         screens_draw(fb);
+        prof_end(PROF_UI);
     }
 
     // What the renderer spent on the frame, for the kit's shot statistics. A
@@ -391,6 +456,10 @@ static void on_render(pax_buf_t* fb, void* user) {
     devtest_after_render(fb, rast_us);
 
     frame_stats();
+
+    // Every frame, drawn or skipped: publishes the picture as "already on the
+    // display" and runs the rotation count that makes a skip legal.
+    screens_frame_done();
 }
 
 // ------------------------------------------------------------------
@@ -410,6 +479,7 @@ void app_main(void) {
         .on_update   = on_update,
         .on_backdrop = on_backdrop,
         .on_render   = on_render,
+        .on_shutdown = on_shutdown,
     };
     se_run(&cfg, &cb, NULL);   // no user context: every module keeps its own state
 }

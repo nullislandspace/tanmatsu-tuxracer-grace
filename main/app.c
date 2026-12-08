@@ -5,6 +5,9 @@
 #include "esp_log.h"
 #include "graceloader.h"
 
+#include "bsp/device.h"   // bsp_device_restart_to_launcher
+#include "se_audio.h"     // audio_mixer_shutdown
+
 static char const TAG[] = "app";
 
 app_state_t app_state = APP_STATE_TITLE;
@@ -25,4 +28,12 @@ void app_asset_path(char* out, size_t out_len, char const* rel) {
         ESP_LOGE(TAG, "asset path truncated: %s/%s does not fit in %u bytes",
                  app_basepath(), rel ? rel : "", (unsigned)out_len);
     }
+}
+
+void app_exit_to_launcher(void) {
+    // The same order the engine uses for F1 (se_run.c): the mixer has tasks
+    // and DMA on the way out, and the launcher starts from scratch.
+    ESP_LOGI(TAG, "leaving to the launcher");
+    audio_mixer_shutdown();
+    bsp_device_restart_to_launcher();
 }

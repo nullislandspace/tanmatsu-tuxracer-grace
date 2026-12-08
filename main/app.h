@@ -29,3 +29,9 @@ char const* app_basepath(void);
 // "/sd/tuxracer/courses/frozen_river/elev.bin". Truncation is loud: the
 // buffer is too small to hold the path and the caller would open garbage.
 void app_asset_path(char* out, size_t out_len, char const* rel);
+
+// Leave the game the way F1 does: the mixer down first, then straight back
+// to the launcher. This does not return -- graceloader reloads the launcher
+// in place -- which is why the menus call it as their last act for a row
+// instead of setting app_state and returning.
+void app_exit_to_launcher(void);

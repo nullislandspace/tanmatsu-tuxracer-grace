@@ -61,3 +61,13 @@ void settings_set_sfx_volume(int percent);
 // Push every audio setting into the engine mixer. Called once at boot and
 // after any change, so the mixer only ever sees the player's intent.
 void settings_apply_audio(void);
+
+// --- persistence ----------------------------------------------------
+// A change takes effect in RAM at once and only marks the setting dirty; the
+// flash write is batched, because an NVS commit runs with the cache off and
+// costs more than the frame it is trying to draw. Call settings_flush() at
+// any point where losing the change would be annoying (a menu closing, a
+// race starting, the app exiting); settings_flush_idle() writes on its own
+// once the player has stopped changing things, and reports whether it did.
+void settings_flush(void);
+bool settings_flush_idle(void);
